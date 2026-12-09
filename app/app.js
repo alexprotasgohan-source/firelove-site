@@ -328,7 +328,7 @@
       if (!ses) { carregando(false); return telaLogin(); }
       S.user = ses.user; sb._uid = ses.user.id;
       return Promise.all([carregarMe(), sb.from('fl_settings').select('*').eq('id', 1).maybeSingle(), sb.from('fl_cpf').select('user_id').eq('user_id', ses.user.id).maybeSingle()]).then(function (rs) {
-        S.cfg = rs[1].data || {}; FL.setFiltros(S.cfg); FL.espConfig(S.me, S.cfg);   /* 1.7.5: marca de quem está vendo */
+        S.cfg = rs[1].data || {}; FL.CFG = S.cfg; try { if (window.Live && Live.setIce) Live.setIce(S.cfg.live_ice); } catch (e) {}   /* 1.8.6 */ FL.setFiltros(S.cfg); FL.espConfig(S.me, S.cfg);   /* 1.7.5: marca de quem está vendo */
         carregando(false);
         if (S.me && (S.me.status === 'bloqueado' || S.me.idade_status === 'menor')) return telaBloqueado();
         if (!rs[2].error && !rs[2].data) return telaCPF();                            /* 1.5: conta sem CPF -> pede antes de continuar */
@@ -347,6 +347,7 @@
     ping();
     contarNotif(); if (!S.notifIv) S.notifIv = setInterval(function () { contarNotif(); conferirConvites(); }, 60000);   /* 1.7.7: avisos de @; 1.8: convites de live */
     ouvirConvites(); conferirConvites();
+    iniciarAvisos();   /* 1.8.6 */
   }
   /* 1.6: "Online agora" / visto por último */
   function ping() {
@@ -401,7 +402,8 @@
   }
   function sair() {
     pararChat(); if (S.canal) { try { sb.removeChannel(S.canal); } catch (e) {} S.canal = null; }
-    sb.auth.signOut().finally(function () { S.me = null; S.user = null; sb._uid = null; S.tab = 'feed'; telaLogin(); });
+    if (S.canalAv) { try { sb.removeChannel(S.canalAv); } catch (e) {} S.canalAv = null; }
+    (window.FLAvisos ? FLAvisos.sair(sb) : Promise.resolve()).then(function () {}, function () {}).then(function () { return sb.auth.signOut(); }).finally(function () { S.me = null; S.user = null; sb._uid = null; S.tab = 'feed'; telaLogin(); });
   }
 
   /* ================= ESTRUTURA COM ABAS ================= */
@@ -488,7 +490,7 @@
   function avatar(c, cls) { var d = c && c.id !== (S.me && S.me.id) ? FL.onDot(c) : ''; return d ? '<span class="avw' + (/mini/.test(cls || '') ? ' mini' : '') + '">' + avatar0(c, cls) + d + '</span>' : avatar0(c, cls); }
 
   /* ================= FEED ================= */
-  var SEL_POST = 'id,user_id,texto,midia,thumb,tipo,visibilidade,revisao,created_at,expira_em,autor:fl_profiles!fl_posts_user_id_fkey(id,apelido,fotos,premium_until,status,tipo,cidade,uf,visto_em),fl_comments(count),fl_post_likes(count),fl_mencoes!fl_mencoes_post_id_fkey(token,alvo,comment_id)';
+  var SEL_POST = 'id,user_id,texto,midia,midias,thumb,tipo,visibilidade,revisao,created_at,expira_em,autor:fl_profiles!fl_posts_user_id_fkey(id,apelido,fotos,premium_until,status,tipo,cidade,uf,visto_em),fl_comments(count),fl_post_likes(count),fl_mencoes!fl_mencoes_post_id_fkey(token,alvo,comment_id)';
   /* 1.6: abas "Principal" (feed de sempre) e "Fotos" (grade de todas as fotos que o perfil pode ver) */
   function abasPF(id, nFotos) {
     var a = S[id] || 'principal';
@@ -545,7 +547,7 @@
         if ((r.data || []).length < GRADE_LOTE) g.fim = true;
         var base = g.itens.length;
         g.itens = g.itens.concat(l);
-        var h = l.map(function (p, k) { return '<button class="gf" data-gi="' + (base + k) + '" aria-label="Foto de ' + U.esc(p.autor.apelido) + '">' + (p.tipo === 'video' ? '<video data-video="' + U.esc(p.midia) + '" muted playsinline preload="metadata"></video><span class="gf-vid">▶</span>' : '<img loading="lazy" decoding="async" alt="" data-foto="' + U.esc(p.thumb || p.midia) + '">') + FL.espHtml(p.autor.id) + (p.expira_em ? '<span class="gf-tmp">⏱ ' + FL.resta(p.expira_em) + '</span>' : '') + '</button>'; }).join('');
+        var h = l.map(function (p, k) { return '<button class="gf" data-gi="' + (base + k) + '" aria-label="Foto de ' + U.esc(p.autor.apelido) + '">' + (p.tipo === 'video' ? '<video data-video="' + U.esc(p.midia) + '" muted playsinline preload="metadata"></video><span class="gf-vid">▶</span>' : '<img loading="lazy" decoding="async" alt="" data-foto="' + U.esc(p.thumb || p.midia) + '">') + FL.espHtml(p.autor.id) + (p.midias && p.midias.length > 1 ? '<span class="gf-multi" title="' + p.midias.length + ' fotos/vídeos" aria-label="' + p.midias.length + ' fotos e vídeos"><i></i></span>' : '') + (p.expira_em ? '<span class="gf-tmp">⏱ ' + FL.resta(p.expira_em) + '</span>' : '') + '</button>'; }).join('');
         box.insertAdjacentHTML('beforeend', h);
         U.$$('.gf:not([data-l])', box).forEach(function (b) { b.dataset.l = '1'; b.onclick = function () { verFotoGrade(g, +b.dataset.gi); }; });
         FL.preencher(box);
@@ -579,12 +581,13 @@
     function desenhar() {
       var p = g.itens[i], a = p.autor, nl = (p.fl_post_likes[0] || {}).count || 0, nc = (p.fl_comments[0] || {}).count || 0;
       v.innerHTML = '<div class="fv-top"><button class="fv-x" aria-label="Fechar">✕</button><div class="fv-au" data-fa="' + a.id + '">' + avatar(a, 'av mini') + '<div><b>' + U.esc(a.apelido) + FL.estrela(a) + '</b><span>' + FL.linhaTipo(a) + ' · ' + U.quando(p.created_at) + '</span></div></div><span class="fv-n">' + (i + 1) + (g.fim ? '/' + g.itens.length : '') + '</span></div>' +
-        '<div class="fv-img">' + (p.tipo === 'video' ? videoMarcado('<video data-video="' + U.esc(p.midia) + '" controls playsinline preload="metadata" class="fv-video"></video>', a.apelido, a.id) : '<img alt="" data-foto="' + U.esc(p.midia) + '">' + FL.espHtml(a.id)) + (i > 0 ? '<button class="fv-a fv-p" aria-label="Anterior">‹</button>' : '') + (i < g.itens.length - 1 || !g.fim ? '<button class="fv-a fv-s" aria-label="Próxima">›</button>' : '') + '</div>' +
+        '<div class="fv-img' + (FL.midiasDe(p).length > 1 ? ' tem-car' : '') + '">' + (FL.midiasDe(p).length > 1 ? carrosselPost(p, FL.midiasDe(p), 'fvc') : p.tipo === 'video' ? videoMarcado('<video data-video="' + U.esc(p.midia) + '" controls playsinline preload="metadata" class="fv-video"></video>', a.apelido, a.id) : '<img alt="" data-foto="' + U.esc(p.midia) + '">' + FL.espHtml(a.id)) + (i > 0 ? '<button class="fv-a fv-p" aria-label="Anterior">‹</button>' : '') + (i < g.itens.length - 1 || !g.fim ? '<button class="fv-a fv-s" aria-label="Próxima">›</button>' : '') + '</div>' +
         '<div class="fv-info">' + (p.expira_em ? '<div class="tmp-tag">⏱ Temporária · some em ' + FL.resta(p.expira_em) + '</div>' : '') + (p.texto ? '<p class="ptx">' + mencoesHtml(p.texto, p.fl_mencoes) + '</p>' : '') +
         '<div class="pacoes"><button data-fl>🤍 <span>' + nl + '</span></button><button disabled>💬 <span id="fvnc">' + nc + '</span> comentário' + (nc === 1 ? '' : 's') + '</button></div>' +
         '<div class="coms" id="fvc"></div></div>' + (v.dataset.espAv ? '' : FL.espAvisoHtml(a.id));
       if (FL.espAtivo(a.id)) v.dataset.espAv = '1';
       FL.preencher(v);
+      ligarVerCarrossel(U.$('.fv-img', v), p);
       U.$('.fv-x', v).onclick = m.fechar;
       if (U.$('.fv-p', v)) U.$('.fv-p', v).onclick = function () { ir(-1); };
       if (U.$('.fv-s', v)) U.$('.fv-s', v).onclick = function () { ir(1); };
@@ -600,11 +603,14 @@
       };
       abrirComentarios(U.$('#fvc', v), p, function (n) { var e = U.$('#fvnc', v); if (e) e.textContent = n; p.fl_comments = [{ count: n }]; });
       /* arrastar para os lados */
-      var im = U.$('.fv-img', v), x0 = null, y0 = 0;
-      im.addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+      var im = U.$('.fv-img', v), x0 = null, y0 = 0, cv = null, sl0 = 0;
+      im.addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; cv = e.target.closest && e.target.closest('.car-v'); sl0 = cv ? cv.scrollLeft : 0; }, { passive: true });
       im.addEventListener('touchend', function (e) {
         if (x0 === null) return; var dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null;
-        if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) ir(dx < 0 ? 1 : -1);
+        if (!(Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3)) return;
+        /* 1.8.5: dentro do carrossel o deslizar troca a foto do post; só passa para o próximo post quando já estava na última (ou na 1ª) */
+        if (cv && (dx < 0 ? sl0 < cv.scrollWidth - cv.clientWidth - 4 : sl0 > 4)) return;
+        ir(dx < 0 ? 1 : -1);
       });
       var nx = g.itens[i + 1]; if (nx) FL.urls([nx.midia]);   /* pré-carrega a próxima */
     }
@@ -719,34 +725,194 @@
     inp.addEventListener('blur', function () { setTimeout(fechar, 250); });
     inp.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !box.hidden) { e.stopPropagation(); fechar(); } });
   }
-  /* ---- avisos (notificações) ---- */
+  /* ---- avisos (notificações) ----
+     1.7.7: @menções; 1.8: respostas; 1.8.6: TODOS os avisos — mensagem, curtida (foto/vídeo/post), curtida no comentário, comentário
+     no post, resposta, menção, novo seguidor, curtida no perfil. O banco cria (gatilhos), agrupa (qtd: várias mensagens/comentários
+     da mesma pessoa = 1 aviso), não repete curtida/seguir (curtir-descurtir-curtir = 1 aviso), não avisa a si mesmo nem com bloqueio
+     e respeita os tipos desligados (ADM e usuário). Free não vê QUEM curtiu o perfil / seguiu (se não for mútuo) / mandou mensagem
+     (regra do Premium): o aviso chega sem nome (anonimo). Sino = não lidos; tocar abre o lugar e marca como lido. */
+  var AV_SEL = 'id,tipo,qtd,anonimo,post_id,comment_id,lida_em,created_at,de_id,de:fl_profiles!fl_notificacoes_de_id_fkey(id,apelido,fotos,premium_until,status,visto_em),post:fl_posts(tipo,midias)';
+  var AV_TIPOS = [['mensagem', '💬', 'Mensagens novas no chat'], ['curtida', '❤️', 'Curtidas nas suas fotos, vídeos e postagens'], ['comentario', '💭', 'Comentários nas suas postagens'],
+    ['curtida_com', '👍', 'Curtidas nos seus comentários'], ['resposta', '↩️', 'Respostas aos seus comentários'], ['mencao', '@', 'Quando marcarem vocês com @'],
+    ['seguidor', '👥', 'Novos seguidores'], ['curtida_perfil', '💘', 'Curtidas no perfil (aba Curtidas)']];
+  function avGrupo(t) { return t === 'mencao_com' ? 'mencao' : t; }
+  function textoAviso(n) {
+    var de = n.anonimo || !n.de ? null : n.de.apelido, q = n.qtd || 1, pt = n.post || {};
+    var oque = pt.midias && pt.midias.length > 1 ? 'sua postagem' : pt.tipo === 'foto' ? 'sua foto' : pt.tipo === 'video' ? 'seu vídeo' : 'sua postagem';
+    switch (n.tipo) {
+      case 'mensagem': return de ? de + ' enviou ' + (q > 1 ? q + ' mensagens' : 'uma mensagem') : 'Você recebeu ' + (q > 1 ? q + ' mensagens' : 'uma mensagem') + ' no privado 🔒';
+      case 'curtida': return (de || 'Alguém') + ' curtiu ' + oque;
+      case 'curtida_com': return (de || 'Alguém') + ' curtiu seu comentário';
+      case 'comentario': return (de || 'Alguém') + (q > 1 ? ' fez ' + q + ' comentários em ' : ' comentou em ') + oque;
+      case 'resposta': return (de || 'Alguém') + ' respondeu ao seu comentário';
+      case 'mencao': return (de || 'Alguém') + ' marcou vocês numa postagem';
+      case 'mencao_com': return (de || 'Alguém') + ' marcou vocês num comentário';
+      case 'seguidor': return de ? de + ' começou a seguir vocês' : 'Um perfil começou a seguir vocês 🔒';
+      case 'curtida_perfil': return de ? de + ' curtiu vocês' : 'Um perfil curtiu vocês 🔒';
+    }
+    return (de || 'FireLove') + ': novo aviso';
+  }
+  function iconeAviso(t) { return { mensagem: '💬', curtida: '❤️', curtida_com: '👍', comentario: '💭', resposta: '↩️', mencao: '@', mencao_com: '@', seguidor: '👥', curtida_perfil: '💘' }[t] || '🔔'; }
   function contarNotif() {
     if (!S.me) return Promise.resolve(0);
     return sb.from('fl_notificacoes').select('id', { count: 'exact', head: true }).eq('user_id', S.me.id).is('lida_em', null).then(function (r) {
       var n = r.count || 0, antes = S.notifN;
       S.notifN = n; badgeNotif();
-      if (antes != null && n > antes) toast('🔔 Novo aviso (marcação ou resposta). Toque no sino para ver.');
+      if (antes != null && n > antes && !S.avRT) toast('🔔 Novo aviso. Toque no sino para ver.');
       return n;
     }, function () { return 0; });
   }
   function badgeNotif() {
+    try { if (window.FLAvisos) FLAvisos.badge((S.notifN || 0)); } catch (e) {}
     var b = U.$('#hn'); if (!b) return;
     var s = U.$('.bd', b);
     if (S.notifN) { if (!s) { s = document.createElement('span'); s.className = 'bd'; b.appendChild(s); } s.textContent = S.notifN > 99 ? '99+' : S.notifN; } else if (s) s.parentNode.removeChild(s);
   }
+  /* abrir o lugar do aviso (e marcar como lido) */
+  function irAviso(n) {
+    if (!n.lida_em) { n.lida_em = new Date().toISOString(); sb.rpc('fl_notif_lidas', { p_ids: [n.id] }).then(function () { contarNotif(); }); }
+    var de = !n.anonimo && n.de && n.de.id;
+    if (n.tipo === 'mensagem') { if (de && FL.isPremium(S.me)) irPara(function () { abrirChat(de); }); else { S.pilha = []; abrirAba('conversas'); } return; }
+    if (n.tipo === 'seguidor') { if (de) irPara(function () { verCasal(de); }); else irPara(function () { listaSeguir('seguidores'); }); return; }
+    if (n.tipo === 'curtida_perfil') { if (de) irPara(function () { verCasal(de); }); else { S.pilha = []; abrirAba('curtidas'); } return; }
+    if (n.post_id) { S.focoCom = n.comment_id || null; irPara(function () { telaPost(n.post_id, n.tipo !== 'curtida' && n.tipo !== 'mencao'); }); }
+  }
+  function abrirAvisoId(id) {
+    if (!id || !S.me) return;
+    sb.from('fl_notificacoes').select(AV_SEL).eq('id', id).maybeSingle().then(function (r) { if (r.data) irAviso(r.data); else irPara(telaNotif); });
+  }
   function telaNotif() {
-    var mn = casca('Avisos', '<div class="card" id="nlst"><div class="vazio"><span class="spin"></span></div></div>', { voltar: true, semNotif: true });
-    sb.from('fl_notificacoes').select('id,tipo,post_id,comment_id,lida_em,created_at,de:fl_profiles!fl_notificacoes_de_id_fkey(id,apelido,fotos,premium_until,status)').eq('user_id', S.me.id).order('created_at', { ascending: false }).limit(60).then(function (r) {
+    var mn = casca('Avisos', '<div id="avtopo"></div><div class="row av-acoes"><button class="s" id="avtodas">✓ Marcar todas como lidas</button><button class="s" id="avcfg">⚙️ Ajustes</button></div><div class="card" id="nlst"><div class="vazio"><span class="spin"></span></div></div>', { voltar: true, semNotif: true });
+    cardPermissao(U.$('#avtopo'));
+    U.$('#avcfg', mn).onclick = function () { irPara(telaAvisosCfg); };
+    U.$('#avtodas', mn).onclick = function () {
+      sb.rpc('fl_notif_lidas', { p_ids: null }).then(function () { S.notifN = 0; badgeNotif(); U.$$('.notif.nova', mn).forEach(function (d) { d.classList.remove('nova'); }); toast('Todos os avisos marcados como lidos.'); });
+    };
+    sb.from('fl_notificacoes').select(AV_SEL).eq('user_id', S.me.id).order('created_at', { ascending: false }).limit(80).then(function (r) {
       var el = U.$('#nlst'); if (!el) return;
-      var l = (r.data || []).filter(function (n) { return n.de; });
-      if (!l.length) { el.innerHTML = '<div class="vazio">Nenhum aviso por enquanto. Quando alguém marcar vocês com @ ou responder um comentário de vocês, aparece aqui.</div>'; return; }
-      el.innerHTML = l.map(function (n) {
-        return '<div class="conv notif' + (n.lida_em ? '' : ' nova') + '" data-np="' + U.esc(n.post_id || '') + '" data-nc="' + (n.tipo === 'mencao_com' || n.tipo === 'resposta' ? '1' : '') + '">' + avatar(n.de) + '<div class="t"><b>' + U.esc(n.de.apelido) + FL.estrela(n.de) + '</b><span>' + (n.tipo === 'resposta' ? 'respondeu ao seu comentário' : 'marcou vocês ' + (n.tipo === 'mencao_com' ? 'num comentário' : 'numa postagem')) + ' · ' + U.quando(n.created_at) + '</span></div></div>';
+      var l = (r.data || []).filter(function (n) { return n.anonimo || n.de; });   /* de sumiu = bloqueio/banido/conta apagada */
+      if (!l.length) { el.innerHTML = '<div class="vazio">Nenhum aviso por enquanto. Mensagens, curtidas, comentários, respostas, marcações e novos seguidores aparecem aqui.</div>'; return; }
+      el.innerHTML = l.map(function (n, k) {
+        var av = n.anonimo || !n.de ? '<div class="av av-anon">' + iconeAviso(n.tipo) + '</div>' : avatar(n.de);
+        return '<div class="conv notif' + (n.lida_em ? '' : ' nova') + '" data-k="' + k + '">' + av + '<div class="t"><b class="av-txt">' + U.esc(textoAviso(n)) + '</b><span>' + iconeAviso(n.tipo) + ' ' + U.quando(n.created_at) + '</span></div>' + (n.lida_em ? '' : '<i class="av-ponto" aria-label="não lido"></i>') + '</div>';
       }).join('');
       FL.preencher(el);
-      U.$$('[data-np]', el).forEach(function (d) { d.onclick = function () { if (d.dataset.np) irPara(function () { telaPost(d.dataset.np, !!d.dataset.nc); }); }; });
-      sb.rpc('fl_notif_lidas').then(function () { S.notifN = 0; badgeNotif(); });
+      U.$$('[data-k]', el).forEach(function (d) { d.onclick = function () { var n = l[+d.dataset.k]; d.classList.remove('nova'); var p = U.$('.av-ponto', d); if (p) p.remove(); irAviso(n); }; });
     });
+  }
+  /* cartão para ligar o aviso no celular (pedido amigável; a permissão só é pedida no toque) */
+  function cardPermissao(box) {
+    if (!box || !window.FLAvisos) return;
+    var A = FLAvisos, sit = A.situacao(), perm = A.permissao(), cfg = S.avCfg || {};
+    if (sit === 'apk') { box.innerHTML = '<div class="card av-perm"><b>📱 No app Android</b><p class="mu sm">Os avisos aparecem aqui no sino, com contador e vibração com o app aberto. O aviso na barra do celular com o app fechado precisa de uma versão nova do APK. Quem usa pelo navegador (Chrome) já recebe.</p></div>'; return; }
+    if (sit === 'ios-instalar') { box.innerHTML = '<div class="card av-perm"><b>📱 Avisos no iPhone</b><p class="mu sm">No iPhone (iOS 16.4 ou mais novo), os avisos no celular funcionam com o FireLove na Tela de Início: toque em Compartilhar <b>⬆️</b> → <b>Adicionar à Tela de Início</b>, abra pelo ícone e ative aqui.</p></div>'; return; }
+    if (sit !== 'ok') { box.innerHTML = ''; return; }
+    if (perm === 'granted' && cfg.celular !== false) { box.innerHTML = ''; return; }
+    if (perm === 'denied') { box.innerHTML = '<div class="card av-perm"><b>🔕 Avisos no celular bloqueados</b><p class="mu sm">O navegador está bloqueando as notificações do FireLove. Para liberar: toque no cadeado 🔒 ao lado do endereço → Permissões → Notificações → Permitir.</p></div>'; return; }
+    box.innerHTML = '<div class="card av-perm"><b>🔔 Receber avisos no celular?</b><p class="mu sm">Mensagens, curtidas, comentários e novos seguidores aparecem na tela do celular, mesmo com o FireLove fechado. Você escolhe quais em ⚙️ Ajustes.</p><button class="b" id="avlig">Ativar avisos</button></div>';
+    U.$('#avlig', box).onclick = function () { ligarCelular(true).then(function () { cardPermissao(box); }); };
+  }
+  function ligarCelular(liga) {
+    var A = window.FLAvisos; if (!A) return Promise.resolve();
+    S.avCfg = S.avCfg || { off: [], celular: true }; S.avCfg.celular = liga;
+    var grava = sb.from('fl_notif_cfg').upsert({ user_id: S.me.id, off: S.avCfg.off || [], celular: liga, updated_at: new Date().toISOString() });
+    if (!liga) return grava.then(function () { return A.desligarPush(sb); }).then(function () { toast('Avisos no celular desligados.'); });
+    return grava.then(function () { return A.ativar(sb); }).then(function (r) {
+      try { SafeLS.setItem('fl-av-pediu', '1'); } catch (e) {}
+      if (r.perm === 'granted') toast(r.push ? '🔔 Avisos ativados! Chegam mesmo com o FireLove fechado.' : '🔔 Avisos ativados com o FireLove aberto ou em segundo plano.');
+      else if (r.perm === 'denied') aviso('O navegador bloqueou as notificações. Para liberar: cadeado 🔒 ao lado do endereço → Notificações → Permitir.');
+      return r;
+    });
+  }
+  function telaAvisosCfg() {
+    var cfg = S.avCfg || { off: [], celular: true }, glob = S.cfg || {}, goff = glob.avisos_off || [];
+    var A = window.FLAvisos, sit = A ? A.situacao() : 'nao';
+    var mn = casca('Ajustes de avisos', '<div class="card"><h3>🔔 O que avisar</h3><p class="mu sm">Desligado = não aparece no sino nem no celular.</p>' +
+      AV_TIPOS.map(function (t) {
+        var bloq = goff.indexOf(t[0]) >= 0;
+        return '<label class="av-sw' + (bloq ? ' off' : '') + '"><span>' + t[1] + ' ' + U.esc(t[2]) + (bloq ? ' <small>(desligado pela administração)</small>' : '') + '</span><input type="checkbox" data-t="' + t[0] + '"' + (bloq ? ' disabled' : (cfg.off || []).indexOf(t[0]) < 0 ? ' checked' : '') + '></label>';
+      }).join('') + '</div>' +
+      '<div class="card"><h3>📱 Aviso no celular</h3>' + (glob.avisos_celular === false ? '<p class="mu sm">Desligado pela administração no momento.</p>' :
+        sit === 'ok' ? '<label class="av-sw"><span>Mostrar na tela do celular/computador</span><input type="checkbox" id="avcel"' + (cfg.celular !== false && A.permissao() === 'granted' ? ' checked' : '') + '></label><p class="mu sm" id="avst"></p><button class="s" id="avtes">Mostrar um aviso de teste</button>' : '<div id="avtopo2"></div>') + '</div>', { voltar: true, semNotif: true });
+    U.$$('[data-t]', mn).forEach(function (c) {
+      c.onchange = function () {
+        var off = (cfg.off || []).filter(function (x) { return x !== c.dataset.t; }); if (!c.checked) off.push(c.dataset.t);
+        cfg.off = off; S.avCfg = cfg;
+        sb.from('fl_notif_cfg').upsert({ user_id: S.me.id, off: off, celular: cfg.celular !== false, updated_at: new Date().toISOString() }).then(function (r) { if (r.error) { c.checked = !c.checked; return aviso(FL.erro(r.error)); } toast(c.checked ? 'Aviso ligado.' : 'Aviso desligado.'); });
+      };
+    });
+    if (U.$('#avtopo2', mn)) cardPermissao(U.$('#avtopo2', mn));
+    var st = U.$('#avst', mn);
+    var mostra = function () {
+      if (!st) return;
+      var perm = A.permissao();
+      A.inscricao().then(function (s) {
+        st.textContent = perm === 'denied' ? '🔕 Bloqueado no navegador: cadeado 🔒 ao lado do endereço → Notificações → Permitir.' : perm !== 'granted' || cfg.celular === false ? 'Desligado.' :
+          s ? '✅ Ligado, inclusive com o FireLove fechado.' : '✅ Ligado com o FireLove aberto ou em segundo plano.';
+      });
+    };
+    mostra();
+    if (U.$('#avcel', mn)) U.$('#avcel', mn).onchange = function () { var c = this; ligarCelular(c.checked).then(function () { cfg = S.avCfg; c.checked = cfg.celular !== false && A.permissao() === 'granted'; mostra(); }); };
+    if (U.$('#avtes', mn)) U.$('#avtes', mn).onclick = function () {
+      if (A.permissao() !== 'granted') return aviso('Ative o aviso no celular primeiro.');
+      A.mostrar('FireLove', '🔔 Assim chega um aviso no seu celular.', 'fl-teste', null).then(function (ok) { if (!ok) aviso('Não foi possível mostrar o aviso neste aparelho.'); });
+    };
+  }
+  /* tempo real: aviso novo/atualizado (Realtime em fl_notificacoes, RLS = só o dono) */
+  var AV_VISTOS = {};
+  function novoAviso(id, deFora) {
+    if (!id || !S.me) return;
+    var k = id + ':' + Math.floor(Date.now() / 8000);
+    if (AV_VISTOS[k]) return; AV_VISTOS[k] = 1;
+    contarNotif();
+    sb.from('fl_notificacoes').select(AV_SEL).eq('id', id).maybeSingle().then(function (r) {
+      var n = r.data; if (!n || n.lida_em || (!n.anonimo && !n.de)) return;
+      var tx = textoAviso(n), visivel = document.visibilityState === 'visible';
+      if (U.$('#nlst') && visivel && !deFora) telaNotif();
+      if (visivel) {
+        if (n.tipo === 'mensagem' && (S.chatCom === n.de_id || (!n.anonimo && FL.isPremium(S.me)))) return;   /* o chat já avisa ("💬 Nova mensagem") */
+        if (NATIVE && FLNative.alerta) try { FLNative.alerta(); } catch (e) {}
+        toast(iconeAviso(n.tipo) + ' ' + tx);
+        return;
+      }
+      /* app em segundo plano: notificação do sistema (se não tiver Web Push, que já entrega sozinho) */
+      var A = window.FLAvisos, cfg = S.avCfg || {};
+      if (A && !A.pushAtivo && cfg.celular !== false && (S.cfg || {}).avisos_celular !== false) A.mostrar('FireLove', tx, 'fl-' + n.id, n.id);
+    });
+  }
+  function ouvirAvisos() {
+    if (S.canalAv || !S.me) return;
+    try {
+      S.canalAv = sb.channel('fl-av-' + S.me.id).on('postgres_changes', { event: '*', schema: 'public', table: 'fl_notificacoes', filter: 'user_id=eq.' + S.me.id }, function (p) {
+        var n = p.new || {};
+        if (p.eventType === 'DELETE' || n.lida_em) return contarNotif();
+        novoAviso(n.id);
+      }).subscribe(function (st) { S.avRT = st === 'SUBSCRIBED'; });
+    } catch (e) {}
+  }
+  function iniciarAvisos() {
+    ouvirAvisos();
+    sb.from('fl_notif_cfg').select('off,celular').eq('user_id', S.me.id).maybeSingle().then(function (r) {
+      S.avCfg = r.data || { off: [], celular: true };
+      var A = window.FLAvisos; if (!A) return;
+      A.aoAbrir = abrirAvisoId;
+      var quer = S.avCfg.celular !== false && (S.cfg || {}).avisos_celular !== false && (S.cfg || {}).avisos_push !== false;
+      A.iniciar(function (m) {
+        if (m.fl === 'abrir') abrirAvisoId(m.id);
+        else if (m.fl === 'aviso' && m.d) novoAviso(m.d.id, true);
+      }).then(function () { return A.sincronizar(sb, quer); }).then(function () {
+        /* pedido amigável, 1 vez por aparelho, alguns segundos depois de entrar */
+        if (A.situacao() !== 'ok' || A.permissao() !== 'default' || S.avCfg.celular === false || (S.cfg || {}).avisos_celular === false) return;
+        if (SafeLS.getItem('fl-av-pediu')) return;
+        setTimeout(function () {
+          if (!S.me || MODAIS.length || A.permissao() !== 'default') return;
+          SafeLS.setItem('fl-av-pediu', '1');
+          dlgMarca({ titulo: 'Receber avisos?', msg: 'Quer ver no celular quando chegar mensagem, curtida, comentário ou novo seguidor? Dá para escolher quais depois, no sino 🔔 › ⚙️ Ajustes.', ok: 'Ativar avisos', cancelar: 'Agora não' }).then(function (ok) { if (ok) ligarCelular(true); });
+        }, 8000);
+      });
+    });
+    var h = /#aviso=(\d+)/.exec(location.hash || '');
+    if (h) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} setTimeout(function () { abrirAvisoId(+h[1]); }, 400); }
   }
   function telaPost(id, abrirCom) {
     casca('Postagem', '<div id="tpp"><div class="vazio"><span class="spin"></span></div></div>', { voltar: true });
@@ -765,11 +931,25 @@
     var esp = FL.espHtml(dono);
     return esp ? '<div class="esp-box' + (cls ? ' ' + cls : '') + '">' + html + esp + '</div>' : html;
   }
+  /* 1.8.5: post com várias fotos/vídeos -> carrossel (deslizar, bolinhas, "2/5"); cada foto já tem a marca d'água queimada,
+     cada vídeo ganha a marca por cima (como sempre) e a marca do espectador vale por item. Toque na foto = tela cheia deslizando. */
+  function carrosselPost(p, ms, cls) {
+    var a = p.autor;
+    return FL.carHtml(ms.map(function (x, k) {
+      return x.t === 'video' ? videoMarcado('<video data-video="' + U.esc(x.p) + '" controls playsinline preload="metadata" class="car-m"></video>', a.apelido, a.id)
+        : fotoEsp('<img class="car-m" alt="" data-foto="' + U.esc(x.p) + '" data-car-ver="' + k + '">', a.id);
+    }), { cls: cls || 'pm' });
+  }
+  function ligarVerCarrossel(el, p) {
+    U.$$('.car', el).forEach(function (car) { car.flVer = function (k) { FL.verMidias(FL.midiasDe(p), k, p.autor && p.autor.id, p.autor && p.autor.apelido); }; });
+  }
+  function arquivosPost(p) { return [p.midia, p.thumb].concat(FL.midiasDe(p).map(function (x) { return x.p; })); }
   function postCard(p, euCurti) {
     var a = p.autor, nc = (p.fl_comments[0] || {}).count || 0, nl = (p.fl_post_likes[0] || {}).count || 0;
     var rev = p.revisao === 'pendente' ? '<div class="rev-tag">⏳ <b>Aguardando revisão</b> — só vocês veem esta postagem até a administração aprovar.</div>'
       : p.revisao === 'rejeitada' ? '<div class="rev-tag e">🚫 <b>Não aprovada</b> — a administração recusou esta imagem (fotos de crianças ou menores de idade são proibidas). Só vocês veem este aviso.</div>' : '';
-    var midia = !p.midia || p.revisao === 'rejeitada' ? '' : p.tipo === 'video' ? videoMarcado('<video data-video="' + U.esc(p.midia) + '" controls playsinline preload="metadata" class="pmid"></video>', a.apelido, a.id, FL.espAtivo(a.id) ? 'pm' : '') : fotoEsp('<img class="pmid" data-foto="' + U.esc(p.midia) + '" data-ver="' + U.esc(p.midia) + '" data-esp="' + U.esc(a.id) + '">', a.id, 'pm');
+    var ms = FL.midiasDe(p);
+    var midia = !p.midia || p.revisao === 'rejeitada' ? '' : ms.length > 1 ? carrosselPost(p, ms) : p.tipo === 'video' ? videoMarcado('<video data-video="' + U.esc(p.midia) + '" controls playsinline preload="metadata" class="pmid"></video>', a.apelido, a.id, FL.espAtivo(a.id) ? 'pm' : '') : fotoEsp('<img class="pmid" data-foto="' + U.esc(p.midia) + '" data-ver="' + U.esc(p.midia) + '" data-esp="' + U.esc(a.id) + '">', a.id, 'pm');
     if (p.expira_em) rev = '<div class="tmp-tag" data-exp="' + U.esc(p.expira_em) + '">⏱ Temporária · some em ' + FL.resta(p.expira_em) + '</div>' + rev;
     return '<div class="card post" data-p="' + p.id + '"><div class="ph" data-autor="' + a.id + '">' + avatar(a) + '<div class="t"><b>' + U.esc(a.apelido) + FL.estrela(a) + '</b><span class="ptipo">' + FL.linhaTipo(a) + '</span><span class="mu sm">' + U.quando(p.created_at) + ' · ' + (p.visibilidade === 'seguidos' ? (p.user_id === S.me.id ? '👥 Só quem eu sigo' : '👥 Restrito') : '🌎 Todos') + '</span></div>' +
       '<button class="s menu" data-menu="' + p.id + '">⋯</button></div>' + rev + (p.texto ? '<p class="ptx">' + mencoesHtml(p.texto, (p.fl_mencoes || []).filter(function (m) { return !m.comment_id; })) + '</p>' : '') + midia +
@@ -777,6 +957,7 @@
   }
   function ligarPosts(el, ps, curti, recarregar) {
     var por = function (id) { return ps.filter(function (x) { return x.id === id; })[0]; };
+    U.$$('.post[data-p]', el).forEach(function (pc) { var p = por(pc.dataset.p); if (p) ligarVerCarrossel(pc, p); });
     U.$$('[data-autor]', el).forEach(function (d) { d.onclick = function (e) { if (e.target.closest('[data-menu]')) return; var id = d.dataset.autor; if (id === S.me.id) { S.pilha = []; abrirAba('perfil'); } else irPara(function () { verCasal(id); }); }; });
     U.$$('[data-like]', el).forEach(function (b) {
       b.onclick = function () {
@@ -796,7 +977,7 @@
         if (meu) U.$('#pm1', m.el).onclick = function () {
           m.fechar(); dlg('Apagar esta postagem?', 'Apagar', true).then(function (ok) {
             if (!ok) return;
-            sb.from('fl_posts').delete().eq('id', p.id).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); FL.apagarArquivos([p.midia, p.thumb]); toast('Postagem apagada.'); recarregar(); });
+            sb.from('fl_posts').delete().eq('id', p.id).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); FL.apagarArquivos(arquivosPost(p)); toast('Postagem apagada.'); recarregar(); });
           });
         };
         else {
@@ -812,8 +993,16 @@
      avisa o autor pelo sino (tipo 'resposta'; se o @ já gerou menção, o aviso vira "respondeu"). Números: máscara de sempre (1.7.6). */
   function abrirComentarios(box, p, atualizarN, foco) {
     box.innerHTML = '<span class="spin"></span>';
-    sb.from('fl_comments').select('id,user_id,texto,created_at,parent_id,autor:fl_profiles!fl_comments_user_id_fkey(id,apelido,fotos,premium_until,status,visto_em),fl_mencoes!fl_mencoes_comment_id_fkey(token,alvo)').eq('post_id', p.id).order('created_at').limit(300).then(function (r) {
+    if (!foco && S.focoCom) { foco = S.focoCom; S.focoCom = null; }   /* 1.8.6: aberto por um aviso -> destaca o comentário */
+    sb.from('fl_comments').select('id,user_id,texto,created_at,parent_id,autor:fl_profiles!fl_comments_user_id_fkey(id,apelido,fotos,premium_until,status,visto_em),fl_mencoes!fl_mencoes_comment_id_fkey(token,alvo),fl_comment_likes(count)').eq('post_id', p.id).order('created_at').limit(300).then(function (r) {
       var l = (r.data || []).filter(function (c) { return c.autor; });
+      /* 1.8.6: curtidas nos comentários — as minhas numa 2ª consulta (contagem vem junto) */
+      return (l.length ? sb.from('fl_comment_likes').select('comment_id').eq('user_id', S.me.id).in('comment_id', l.map(function (c) { return c.id; })) : Promise.resolve({ data: [] })).then(function (rk) {
+        var minhas = {}; (rk.data || []).forEach(function (x) { minhas[x.comment_id] = 1; });
+        return { l: l, minhas: minhas };
+      });
+    }).then(function (o) {
+      var l = o.l, minhas = o.minhas;
       atualizarN(l.length);
       var vis = {}; l.forEach(function (c) { vis[c.id] = c; });
       var filhos = {}, topo = [];
@@ -821,8 +1010,10 @@
       var ok = S.me.status === 'aprovado';
       var um = function (c, resp) {
         var pode = c.user_id === S.me.id || p.user_id === S.me.id;
+        var nk = (c.fl_comment_likes && c.fl_comment_likes[0] || {}).count || 0, eu = !!minhas[c.id];
         return '<div class="com' + (resp ? ' resp' : '') + '" data-cid="' + c.id + '">' + avatar(c.autor, 'av mini') + '<div class="cb"><b>' + U.esc(c.autor.apelido) + FL.estrela(c.autor) + '</b> ' + mencoesHtml(c.texto, c.fl_mencoes) + '<div class="mu sm">' + U.quando(c.created_at) +
-          (ok ? ' · <a href="#" class="cresp" data-rc="' + c.id + '">Responder</a>' : '') + (pode ? ' · <a href="#" data-dc="' + c.id + '">apagar</a>' : '') + '</div></div></div>';
+          (ok ? ' · <a href="#" class="cresp" data-rc="' + c.id + '">Responder</a>' : '') + (pode ? ' · <a href="#" data-dc="' + c.id + '">apagar</a>' : '') + '</div></div>' +
+          '<button type="button" class="clk' + (eu ? ' on' : '') + '" data-cl="' + c.id + '" aria-label="' + (eu ? 'Descurtir' : 'Curtir') + ' comentário" aria-pressed="' + eu + '"><i>' + (eu ? '❤️' : '🤍') + '</i><span>' + (nk || '') + '</span></button></div>';
       };
       box.innerHTML = topo.map(function (c) {
         var fs = filhos[c.id] || [];
@@ -830,6 +1021,21 @@
       }).join('') + (ok ? '<div class="cresp-faixa" hidden><span></span><button type="button" class="lnk" aria-label="Cancelar resposta">✕</button></div><div class="row cin"><input placeholder="Escreva um comentário… (@ para marcar)" maxlength="1000" autocapitalize="sentences"><button class="s p">Enviar</button></div>' : '<p class="mu sm">Comentar fica liberado quando o perfil for aprovado.</p>');
       FL.preencher(box);
       U.$$('[data-dc]', box).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); sb.from('fl_comments').delete().eq('id', a.dataset.dc).then(function () { abrirComentarios(box, p, atualizarN); }); }; });
+      /* 1.8.6: ❤️ no comentário (1 por perfil; curtir/descurtir; servidor recusa bloqueio) */
+      U.$$('[data-cl]', box).forEach(function (bt) {
+        bt.onclick = function (e) {
+          e.preventDefault(); e.stopPropagation();
+          if (S.me.status !== 'aprovado') return aviso('Curtir fica liberado quando o perfil for aprovado.');
+          if (bt.disabled) return;
+          var id = bt.dataset.cl, on = bt.classList.contains('on'), sp = U.$('span', bt), n = (+sp.textContent || 0) + (on ? -1 : 1);
+          bt.classList.toggle('on', !on); U.$('i', bt).textContent = on ? '🤍' : '❤️'; sp.textContent = n > 0 ? n : ''; bt.setAttribute('aria-pressed', String(!on)); bt.disabled = true;
+          var op = on ? sb.from('fl_comment_likes').delete().eq('comment_id', id).eq('user_id', S.me.id) : sb.from('fl_comment_likes').insert({ comment_id: id, user_id: S.me.id });
+          op.then(function (x) {
+            bt.disabled = false;
+            if (x.error && !/duplicate|23505/.test(String(x.error.message || x.error.code))) { aviso(FL.erro(x.error)); abrirComentarios(box, p, atualizarN); }
+          });
+        };
+      });
       var inp = U.$('.cin input', box), bt = U.$('.cin button', box), fx = U.$('.cresp-faixa', box);
       if (!inp) return;
       ligarMencao(inp);   /* 1.7.7 */
@@ -859,13 +1065,19 @@
         });
       };
       bt.onclick = env; inp.onkeydown = function (e) { if (e.key === 'Enter') env(); };
-      if (foco) { var fe = U.$('[data-cid="' + foco + '"]', box); if (fe) { fe.classList.add('pisca'); setTimeout(function () { fe.classList.remove('pisca'); }, 1600); } }
+      if (foco) { var fe = U.$('[data-cid="' + foco + '"]', box); if (fe) { try { fe.scrollIntoView({ block: 'center' }); } catch (er) {} fe.classList.add('pisca'); setTimeout(function () { fe.classList.remove('pisca'); }, 1600); } }
     });
   }
+  /* 1.8.5: até 10 fotos/vídeos por postagem (carrossel). Escolher várias de uma vez na galeria; ✕ remove, ‹ › mudam a ordem,
+     ✏️ abre o editor de foto (opcional por item; com 1 foto escolhida ele abre sozinho, como antes); "+ Adicionar" põe mais.
+     Cada foto sai com a marca d'água (@perfil + logo) queimada; vídeos seguem as regras de sempre (60 s com corte rápido, Premium,
+     50 MB cada); a postagem inteira tem teto de 100 MB (FL.POST_MAX_B = fl_post_max_bytes no banco) por causa do 1 GB grátis.
+     1 mídia = post comum (midias NULL), igual aos antigos. */
   function novaPostagem() {
-    var midia = null, prem = FL.isPremium(S.me);
+    var itens = [], prem = FL.isPremium(S.me), MAX = FL.POST_MAX_ITENS;
     var m = modal('<textarea id="nt" maxlength="2000" placeholder="O que vocês querem contar? Use @ para marcar alguém."></textarea><div id="nf" style="margin-top:8px"></div>' +
-      '<div class="row" style="margin-top:8px"><button class="s" id="n1">📷 Câmera</button><button class="s" id="n2">🖼️ Foto</button><button class="s" id="n3">🎬 Vídeo' + (prem ? '' : ' 🔒') + '</button></div>' +
+      '<div class="row" style="margin-top:8px"><button class="s" id="n1">📷 Câmera</button><button class="s" id="n2">🖼️ Fotos</button><button class="s" id="n3">🎬 Vídeo' + (prem ? '' : ' 🔒') + '</button></div>' +
+      '<p class="mu sm" id="nqt">Até ' + MAX + ' fotos' + (prem ? ' e vídeos' : '') + ' por postagem: escolha várias de uma vez.</p>' +
       '<label>Quem pode ver</label><div class="seg"><button class="on" data-vis="todos">🌎 Todos</button><button data-vis="seguidos">👥 Só quem eu sigo</button></div>' +
       /* 1.7.1: sem caixinha; uma fileira de chips, nenhum marcado = postagem fixa. Tocar marca; tocar de novo desmarca. */
       '<div class="tmp-row" id="nth"><span class="tmp-lbl">⏱ Some em:</span><button type="button" class="chip" data-th="1">1 h</button><button type="button" class="chip" data-th="6">6 h</button><button type="button" class="chip" data-th="24">24 h</button><button type="button" class="chip" data-th="168">7 dias</button></div>' +
@@ -880,46 +1092,92 @@
       U.$('#nthd', m.el).textContent = th === null ? 'Sem marcar, a foto fica fixa.' : 'Some sozinha do feed, do perfil e de Fotos em ' + (th === 168 ? '7 dias' : th + ' h') + '. Toque de novo para deixar fixa.';
     }; });
     U.$$('[data-vis]', m.el).forEach(function (b) { b.onclick = function () { vis = b.dataset.vis; U.$$('[data-vis]', m.el).forEach(function (x) { x.classList.toggle('on', x === b); }); }; });
+    var mb = function (b) { return (b / 1048576).toFixed(b < 10485760 ? 1 : 0).replace('.', ',') + ' MB'; };
+    var total = function () { return itens.reduce(function (s, x) { return s + ((x.blob && x.blob.size) || 0); }, 0); };
     var mostra = function () {
       var nf = U.$('#nf', m.el);
-      if (!midia) { nf.innerHTML = ''; return; }
-      nf.innerHTML = '<div class="miniat"><div class="m">' + (midia.tipo === 'video' ? '<video src="' + midia.url + '" muted playsinline style="width:100%;height:100%;object-fit:cover"></video>' : '<img src="' + midia.url + '">' + (window.Editor ? '<button class="ed-edit" id="ned" aria-label="Editar">✏️</button>' : '')) + '<button id="nx">✕</button></div></div>' + (midia.tipo === 'video' ? avisoCorteHtml(midia) : '');
-      U.$('#nx', m.el).onclick = function () { midia = null; mostra(); };
-      if (U.$('#ned', m.el)) U.$('#ned', m.el).onclick = function () { var atual = midia; prepararFoto(atual.blob, 'post', atual.blob.flIdade).then(function (f) { if (f && midia === atual) { midia = { tipo: 'foto', blob: f, url: URL.createObjectURL(f) }; mostra(); } }); };
+      if (!itens.length) { nf.innerHTML = ''; return; }
+      var n = itens.length, varios = n > 1;
+      nf.innerHTML = '<div class="miniat nl">' + itens.map(function (x, k) {
+        return '<div class="m" data-k="' + k + '">' + (x.tipo === 'video' ? '<video src="' + x.url + '" muted playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover;border-radius:10px"></video><span class="nvid">▶</span>' : '<img src="' + x.url + '" alt="">' + (window.Editor ? '<button class="ed-edit" data-ed="' + k + '"' + (k === 0 ? ' id="ned"' : '') + ' aria-label="Editar foto ' + (k + 1) + '">✏️</button>' : '')) +
+          '<button class="nrm" data-rm="' + k + '"' + (k === 0 ? ' id="nx"' : '') + ' aria-label="Tirar ' + (k + 1) + '">✕</button>' +
+          (varios ? '<span class="nk">' + (k + 1) + '</span><div class="nord"><button type="button" data-mv="' + k + ':-1" aria-label="Mover para a esquerda"' + (k === 0 ? ' disabled' : '') + '>‹</button><button type="button" data-mv="' + k + ':1" aria-label="Mover para a direita"' + (k === n - 1 ? ' disabled' : '') + '>›</button></div>' : '') + '</div>';
+      }).join('') + (n < MAX ? '<button type="button" class="m madd" id="nadd" aria-label="Adicionar foto ou vídeo">＋<small>Adicionar</small></button>' : '') + '</div>' +
+        '<p class="mu sm" id="ncont">' + n + '/' + MAX + (varios ? ' · a 1ª aparece primeiro; use ‹ › para mudar a ordem' : '') + (total() > 5242880 ? ' · ' + mb(total()) + ' de ' + mb(FL.POST_MAX_B) : '') + '</p>' +
+        itens.filter(function (x) { return x.tipo === 'video'; }).map(avisoCorteHtml).filter(Boolean).slice(0, 1).join('');
+      U.$$('[data-rm]', m.el).forEach(function (b) { b.onclick = function () { itens.splice(+b.dataset.rm, 1); mostra(); }; });
+      U.$$('[data-mv]', m.el).forEach(function (b) { b.onclick = function () {
+        var p = b.dataset.mv.split(':'), k = +p[0], j = k + +p[1]; if (j < 0 || j >= itens.length) return;
+        var t = itens[k]; itens[k] = itens[j]; itens[j] = t; mostra();
+      }; });
+      U.$$('[data-ed]', m.el).forEach(function (b) { b.onclick = function () {
+        var atual = itens[+b.dataset.ed];
+        prepararFoto(atual.blob, 'post', atual.blob.flIdade).then(function (f) { var k = itens.indexOf(atual); if (f && k >= 0) { itens[k] = { tipo: 'foto', blob: f, url: URL.createObjectURL(f) }; mostra(); } });
+      }; });
+      if (U.$('#nadd', m.el)) U.$('#nadd', m.el).onclick = function () { U.$('#n2', m.el).click(); };
     };
-    var setFoto = function (b) { if (!b) return; prepararFoto(b, 'post').then(function (f) { if (f) { midia = { tipo: 'foto', blob: f, url: URL.createObjectURL(f) }; mostra(); } }); };
-    U.$('#n1', m.el).onclick = function () { FL.tirarFoto(false).then(setFoto); };
-    U.$('#n2', m.el).onclick = function () { escolherFoto(false).then(function (fs) { if (fs[0]) return FL.reduzir(fs[0]).then(setFoto); }).catch(function (e) { aviso(FL.erro(e)); }); };
+    var ehVideo = function (f) { return /^video\//.test(f.type) || /\.(mp4|mov|m4v|webm)$/i.test(f.name || ''); };
+    var cabe = function () { if (itens.length < MAX) return true; toast('Máximo de ' + MAX + ' fotos/vídeos por postagem.'); return false; };
+    /* foto já reduzida -> editor (se pediu) ou só os filtros do ADM (se ligados) -> entra na lista */
+    var addFoto = function (b, editar) {
+      if (!b) return Promise.resolve();
+      var pr = editar ? prepararFoto(b, 'post') : FL.filtros.fotos ? verIdade(b, 'post').then(function (r) { return r ? fotoLimpa(b, 'post', false, r) : null; }) : Promise.resolve(b);
+      return pr.then(function (f) { if (f && itens.length < MAX) { itens.push({ tipo: 'foto', blob: f, url: URL.createObjectURL(f) }); mostra(); } });
+    };
+    var addArquivos = function (fs) {
+      fs = fs || []; if (!fs.length || !cabe()) return Promise.resolve();
+      var vagas = MAX - itens.length;
+      if (fs.length > vagas) aviso('O máximo é ' + MAX + ' fotos/vídeos por postagem. Entraram só ' + (vagas === 1 ? 'a primeira' : 'as ' + vagas + ' primeiras') + '.');
+      fs = fs.slice(0, vagas);
+      var semVideo = !prem && fs.some(ehVideo); if (semVideo) { fs = fs.filter(function (f) { return !ehVideo(f); }); toast('Vídeos são do Premium: entraram só as fotos.'); }
+      var editar = fs.length === 1 && !ehVideo(fs[0]), nFotos = fs.filter(function (f) { return !ehVideo(f); }).length, feitas = 0;
+      var p = Promise.resolve();
+      fs.forEach(function (f) {
+        p = p.then(function () {
+          if (ehVideo(f)) return validarVideo(f, 'post').then(function (v) { if (v && itens.length < MAX) { itens.push(v); mostra(); } });
+          feitas++; if (nFotos > 1) carregando(true, 'Preparando fotos (' + feitas + ' de ' + nFotos + ')...');
+          return FL.reduzir(f).then(function (b) { if (nFotos > 1) carregando(false); return addFoto(b, editar); }, function (e) { carregando(false); toast(FL.erro(e)); });
+        });
+      });
+      return p.then(function () { carregando(false); mostra(); }).catch(function (e) { carregando(false); aviso(FL.erro(e)); mostra(); });
+    };
+    U.$('#n1', m.el).onclick = function () { if (cabe()) FL.tirarFoto(false).then(function (b) { return addFoto(b, true); }); };
+    U.$('#n2', m.el).onclick = function () { if (cabe()) escolherFoto(false, true, prem).then(addArquivos).catch(function (e) { aviso(FL.erro(e)); }); };
     U.$('#n3', m.el).onclick = function () {
       if (!prem) { m.fechar(); return travado('video'); }
-      escolherFoto(false, false, true).then(function (fs) {
-        var f = fs[0]; if (!f) return;
-        if (!/^video\//.test(f.type) && !/\.(mp4|mov|m4v|webm)$/i.test(f.name)) return FL.reduzir(f).then(setFoto);
-        return validarVideo(f, 'post').then(function (v) { if (v) { midia = v; mostra(); } });
-      }).catch(function (e) { carregando(false); aviso(FL.erro(e)); });
+      if (cabe()) escolherFoto(false, true, true).then(addArquivos).catch(function (e) { carregando(false); aviso(FL.erro(e)); });
     };
     U.$('#np', m.el).onclick = function () {
-      var t = U.$('#nt', m.el).value.trim(); if (!t && !midia) return toast('Escreva algo ou escolha uma foto.');
+      var bt = this, t = U.$('#nt', m.el).value.trim(); if (!t && !itens.length) return toast('Escreva algo ou escolha uma foto.');
       if (t && !FL.textoOk(t, 'post')) return;
       /* 1.7.3: vídeo > 60 s que o corte rápido não conseguiu: corta agora em tempo real (precisa ser no toque) e publica */
-      if (midia && midia.gravar) { var mm = midia, bt = this; return gravarCorteUI(mm).then(function (v) { if (v && midia === mm && document.body.contains(bt)) bt.click(); }); }
-      var ri = midia ? (midia.idade || midia.blob.flIdade || { status: FL.filtros.fotos ? 'revisao' : 'ok', idade: null }) : null, pend = FL.filtros.fotos && !!ri && (ri.status !== 'ok' || !!midia.motivoRev);
-      carregando(true, midia && midia.tipo === 'video' ? 'Enviando o vídeo...' : 'Publicando...');
-      var orig = null, temp = th || null;
-      (pend && midia.tipo === 'foto' ? subirOriginal(ri, midia.blob) : Promise.resolve(null)).then(function (o) {
-        orig = o;
-        /* 1.7: marca d'água "@perfil" queimada na foto antes do envio (a miniatura sai da foto já marcada) */
-        return midia && midia.tipo === 'foto' && FL.marcaOn(S.cfg) ? FL.marcaDagua(midia.blob, S.me.apelido).then(function (b) { midia.blob = b; }) : null;
-      }).then(function () {
-        return midia ? FL.enviar('posts', S.me.id, midia.blob, midia.ext || 'jpg', midia.ctype || 'image/jpeg') : null;
-      }).then(function (p) {
-        /* 1.6: miniatura para a grade "Fotos" (falhou? a grade usa a foto grande) */
-        if (!p || midia.tipo !== 'foto') return [p, null];
-        return FL.miniatura(midia.blob).then(function (tb) { return tb ? FL.enviar('posts', S.me.id, tb, 'jpg', 'image/jpeg') : null; }).catch(function () { return null; }).then(function (t2) { return [p, t2]; });
-      }).then(function (pp) {
-        var p = pp && pp[0], th = pp && pp[1];
-        return sb.from('fl_posts').insert({ user_id: S.me.id, texto: t || null, midia: p, thumb: th, tipo: midia ? midia.tipo : null, visibilidade: vis, revisao: pend ? 'pendente' : 'ok', verif: midia && midia.tipo === 'video' ? 2 : null, revisao_motivo: midia && midia.motivoRev || null, idade_est: ri && ri.idade != null ? ri.idade : null, revisao_orig: orig, temp_horas: temp }).then(function (r) { if (r.error) { if (p) FL.apagarArquivos([p, th]); throw r.error; } });
-      }).then(function () { carregando(false); m.fechar(); if (pend) avisoRevisao('a postagem', midia && midia.motivoRev); else toast(temp ? 'Publicado! ⏱ Some em ' + (temp === 168 ? '7 dias' : temp + ' h') + '.' : 'Publicado! 🔥'); S.pilha = []; S.feedAba = 'todos'; abrirAba('feed'); })   /* 1.7.7: "Para você" não mostra os meus; abre Todos (o post novo no topo) */.catch(function (e) { carregando(false); aviso(FL.erro(e)); });
+      var gr = itens.filter(function (x) { return x.gravar; })[0];
+      if (gr) return gravarCorteUI(gr).then(function (v) { if (v && itens.indexOf(gr) >= 0 && document.body.contains(bt)) bt.click(); });
+      if (total() > FL.POST_MAX_B) return aviso('A postagem passou de ' + mb(FL.POST_MAX_B) + ' somando as fotos e vídeos (' + mb(total()) + '). Tire algum vídeo ou publique em outra postagem.');
+      var lista = itens.slice(), n = lista.length, rev = lista.filter(function (x) { return FL.filtros.fotos && (x.idade || x.blob.flIdade || { status: 'revisao' }).status !== 'ok' || (FL.filtros.fotos && x.motivoRev); });
+      var pend = FL.filtros.fotos && rev.length > 0, r0 = rev[0], ri = r0 ? (r0.idade || r0.blob.flIdade || { status: 'revisao', idade: null }) : null;
+      var temVid = lista.some(function (x) { return x.tipo === 'video'; });
+      carregando(true, n > 1 ? 'Enviando 1 de ' + n + '...' : temVid ? 'Enviando o vídeo...' : 'Publicando...');
+      var orig = null, temp = th || null, subidos = [], caminhos = [], thumb = null;
+      var envia = function (k) {
+        if (k >= n) return Promise.resolve();
+        var x = lista[k];
+        if (n > 1) carregando(true, 'Enviando ' + (k + 1) + ' de ' + n + (x.tipo === 'video' ? ' (vídeo)' : '') + '...');
+        /* 1.7: marca d'água "@perfil" queimada em CADA foto antes do envio (a miniatura sai da 1ª foto já marcada) */
+        return (x.tipo === 'foto' && FL.marcaOn(S.cfg) ? FL.marcaDagua(x.blob, S.me.apelido) : Promise.resolve(x.blob)).then(function (b) {
+          return FL.enviar('posts', S.me.id, b, x.ext || 'jpg', x.ctype || 'image/jpeg').then(function (pth) {
+            subidos.push(pth); caminhos.push({ p: pth, t: x.tipo });
+            if (k !== 0 || x.tipo !== 'foto') return;
+            /* 1.6: miniatura para a grade "Fotos" (falhou? a grade usa a foto grande) */
+            return FL.miniatura(b).then(function (tb) { return tb ? FL.enviar('posts', S.me.id, tb, 'jpg', 'image/jpeg') : null; }).catch(function () { return null; }).then(function (t2) { if (t2) { thumb = t2; subidos.push(t2); } });
+          });
+        }).then(function () { return envia(k + 1); });
+      };
+      (pend && r0.tipo === 'foto' ? subirOriginal(ri, r0.blob) : Promise.resolve(null)).then(function (o) { orig = o; return envia(0); }).then(function () {
+        var c0 = caminhos[0] || null;
+        return sb.from('fl_posts').insert({ user_id: S.me.id, texto: t || null, midia: c0 && c0.p, midias: n > 1 ? caminhos : null, thumb: thumb, tipo: c0 ? c0.t : null, visibilidade: vis, revisao: pend ? 'pendente' : 'ok', verif: temVid ? 2 : null, revisao_motivo: r0 && r0.motivoRev || null, idade_est: ri && ri.idade != null ? ri.idade : null, revisao_orig: orig, temp_horas: temp }).then(function (r) { if (r.error) throw r.error; });
+      }).then(function () { carregando(false); m.fechar(); if (pend) avisoRevisao('a postagem', r0 && r0.motivoRev); else toast(temp ? 'Publicado! ⏱ Some em ' + (temp === 168 ? '7 dias' : temp + ' h') + '.' : 'Publicado! 🔥'); S.pilha = []; S.feedAba = 'todos'; abrirAba('feed'); })   /* 1.7.7: "Para você" não mostra os meus; abre Todos (o post novo no topo) */
+        .catch(function (e) { carregando(false); if (subidos.length) FL.apagarArquivos(subidos); aviso(FL.erro(e)); });
     };
   }
 
@@ -1012,7 +1270,7 @@
   function numCurto(n) { n = n || 0; return n >= 1e6 ? (Math.round(n / 1e5) / 10 + ' mi').replace('.', ',') : n >= 1000 ? (Math.floor(n / 100) / 10 + ' mil').replace('.', ',').replace(',0 ', ' ') : String(n); }
   function perfilTopo(c, fi, vis) {
     var t = FL.tipoInfo(c.tipo), on = FL.online(c);
-    return '<div class="pstats"><div><b id="pvis">' + (vis == null ? '…' : numCurto(vis)) + '</b><span>visualizações</span></div><div><b id="pseg">' + numCurto(fi.seguindo) + '</b><span>seguindo</span></div><div><b id="psdr">' + numCurto(fi.seguidores) + '</b><span>seguidores</span></div></div>' +
+    return '<div class="pstats"><div data-st="visitas"><b id="pvis">' + (vis == null ? '…' : numCurto(vis)) + '</b><span>visualizações</span></div><div data-st="seguindo"><b id="pseg">' + numCurto(fi.seguindo) + '</b><span>seguindo</span></div><div data-st="seguidores"><b id="psdr">' + numCurto(fi.seguidores) + '</b><span>seguidores</span></div></div>' +
       '<div class="pinfo"><div><span class="pt-ic">' + t.ic + '</span> <span data-tipo="' + t.id + '">' + U.esc(t.nome) + '</span><span>🏠 ' + U.esc(c.cidade) + '/' + U.esc(c.uf) + '</span></div>' +
       '<div><span>🎂 ' + FL.idades(c) + '</span>' + (c.orientacao ? '<span>💞 ' + U.esc(c.orientacao) + '</span>' : '') + '</div>' +
       (c.busca && c.busca.length ? '<div>🔍 Busca ' + c.busca.map(U.esc).join(', ') + '</div>' : '') +
@@ -1251,8 +1509,7 @@
       var c = r.data;
       if (!c) { mn.innerHTML = '<div class="vazio">Este perfil não está disponível.</div>'; return; }
       S.chatCom = id; S.citadas = {}; S.resp = null;
-      U.$('header h1').textContent = c.apelido;
-      chatOnline(c);
+      chatTopo(c);
       var hb = document.createElement('button'); hb.textContent = '⋯'; U.$('header').appendChild(hb);
       hb.onclick = function () {
         var m = modal('<button class="b b2" id="o1">👤 Ver perfil</button><button class="b b2" id="o2">🚫 Bloquear</button><button class="b b3" id="o3">⚠️ Denunciar conversa</button>', { titulo: c.apelido });
@@ -1301,11 +1558,22 @@
       S.poll = setInterval(carregarChat, 8000);
     });
   }
-  /* 1.8: bolinha + "Online agora" no topo do chat (confere de novo a cada ~60 s junto com o poll) */
+  /* 1.8.2: topo do chat como no d4swing: foto redonda, apelido + ★ e, embaixo, "Online agora" / "Hoje, 21:40" / "Ontem, 21:40" / "Segunda-feira, 21:40" / "05/11/2026, 21:40" */
+  function chatTopo(c) {
+    var h = U.$('header'), h1 = U.$('h1', h); if (!h || !h1) return;
+    var w = document.createElement('div'); w.className = 'chat-tit'; w.id = 'chtit';
+    w.innerHTML = avatar0(c, 'av ch-av') + '<div class="ch-tx"><div class="ch-nm"><span class="ch-ap">' + U.esc(c.apelido) + '</span>' + FL.estrela(c) + '</div><div class="chat-on" id="chon"></div></div>';
+    h1.parentNode.replaceChild(w, h1);
+    var t = document.createElement('h1'); t.hidden = true; t.textContent = c.apelido; w.appendChild(t);   /* outras partes ainda procuram header h1 */
+    FL.preencher(w);
+    w.onclick = function () { pararChat(); irPara(function () { verCasal(c.id); }); };
+    chatOnline(c);
+  }
   function chatOnline(c) {
-    var h = U.$('header'); if (!h) return;
-    var e = U.$('.chat-on', h); if (!e) { e = document.createElement('span'); e.className = 'chat-on'; var h1 = U.$('h1', h); h1.parentNode.insertBefore(e, h1.nextSibling); }
-    e.innerHTML = FL.estaOnline(c) ? '<i class="on-dot"></i> Online agora' : '';
+    var e = U.$('#chon'); if (!e) return;
+    var on = FL.estaOnline(c);
+    e.classList.toggle('on', on);
+    e.innerHTML = on ? '<i class="on-dot"></i> Online agora' : U.esc(FL.vistoUltimo(c));
     if (S.chatOnT) clearTimeout(S.chatOnT);
     S.chatOnT = setTimeout(function () { if (S.chatCom !== c.id) return; sb.from('fl_profiles').select('id,visto_em').eq('id', c.id).maybeSingle().then(function (r) { if (r.data && S.chatCom === c.id) chatOnline(r.data); }); }, 60000);
   }
@@ -1641,7 +1909,7 @@
       '<p>' + (prem ? '<span class="tag ouro">★ Premium até ' + U.data(c.premium_until) + '</span>' : '<span class="tag g">Conta Free</span>') + '</p>' +
       bioHTML(c) +
       '<div class="row" style="margin-top:12px"><button class="s" id="pe">✏️ Editar perfil</button><button class="s p" id="pn">➕ Postar</button></div>' +
-      '<div class="row" style="margin-top:8px"><button class="s" id="psg">👥 Seguidores' + (prem ? '' : ' 🔒') + '</button><button class="s" id="psq">➡️ Seguindo</button></div></div>' +
+      '<div class="row" style="margin-top:8px"><button class="s" id="psg">👥 Seguidores</button><button class="s" id="psq">➡️ Seguindo</button></div></div>' +
       '<div id="mp"></div>' +
       '<div class="card"><h3>Ajustes</h3>' +
       '<button class="b bo" id="a1">👑 ' + (prem ? 'Renovar Premium' : 'Planos Premium') + '</button>' +
@@ -1654,8 +1922,15 @@
     abasPerfil(U.$('#mp'), c.id, 'meuAba');
     U.$('#pe').onclick = function () { irPara(editarPerfil); };
     U.$('#pn').onclick = novaPostagem;
-    U.$('#psg').onclick = function () { if (!prem) return travado('seguidores'); irPara(function () { listaSeguir('seguidores'); }); };
+    U.$('#psg').onclick = function () { irPara(function () { listaSeguir('seguidores'); }); };   /* 1.8.2: Free vê os mútuos */
     U.$('#psq').onclick = function () { irPara(function () { listaSeguir('seguindo'); }); };
+    /* 1.8.2: tocar nos contadores do próprio perfil (visualizações = quem visitou, só Premium) */
+    U.$('#fi').classList.add('pst-meu');
+    U.$('#fi').onclick = function (ev) {
+      var d = ev.target.closest && ev.target.closest('[data-st]'); if (!d) return;
+      var t = d.dataset.st;
+      irPara(function () { if (t === 'visitas') telaVisitantes(); else listaSeguir(t); });
+    };
     U.$('#a1').onclick = function () { telaPremium(); };
     U.$('#a2').onclick = function () { irPara(meusPagamentos); };
     U.$('#a3').onclick = function () { irPara(bloqueados); };
@@ -1664,21 +1939,47 @@
     U.$('#a5').onclick = function () { dlgMarca({ titulo: 'Sair da conta', msg: 'Tem certeza que quer sair do FireLove?', ok: 'Sair', cancelar: 'Cancelar' }).then(function (ok) { if (ok) sair(); }); };   /* 1.7.3: caixa bonita */
     U.$('#a6').onclick = excluirConta;
   }
+  /* 1.8.2: selo "Vocês seguem" / "Segue vocês" / "🔁 Seguem um ao outro" */
+  function seloSeguir(x) {
+    if (x.eu_sigo && x.me_segue) return '<span class="selo mut" title="Vocês se seguem">🔁 Seguem um ao outro</span>';
+    if (x.eu_sigo) return '<span class="selo eu">✓ Vocês seguem</span>';
+    if (x.me_segue) return '<span class="selo ele">Segue vocês</span>';
+    return '';
+  }
+  function linhaPessoa(c, extra) {
+    return '<div class="conv" data-id="' + c.id + '">' + avatar(c) + '<div class="t"><b>' + U.esc(c.apelido) + FL.estrela(c) + '</b><span>' + nomes(c) + ' · ' + U.esc(c.cidade) + '</span>' +
+      (extra || '') + '<div class="selos">' + seloSeguir(c) + '</div></div></div>';
+  }
+  function ligarPessoas(mn) { FL.preencher(mn); U.$$('.conv', mn).forEach(function (d) { d.onclick = function () { irPara(function () { verCasal(d.dataset.id); }); }; }); }
   function listaSeguir(tipo) {
     var mn = casca(tipo === 'seguidores' ? 'Seguidores' : 'Seguindo', '<div class="vazio"><span class="spin"></span></div>', { voltar: true, semAviso: true });
-    var q = tipo === 'seguidores' ? sb.from('fl_follows').select('follower,created_at').eq('followed', S.me.id) : sb.from('fl_follows').select('followed,created_at').eq('follower', S.me.id);
-    q.order('created_at', { ascending: false }).limit(500).then(function (r) {
+    sb.rpc('fl_lista_seguir', { p_tipo: tipo }).then(function (r) {
       if (r.error) throw r.error;
-      var ids = (r.data || []).map(function (x) { return x.follower || x.followed; });
-      return (ids.length ? sb.from('fl_profiles').select('id,apelido,nome1,idade1,nome2,idade2,cidade,uf,fotos,status,premium_until,tipo').in('id', ids) : Promise.resolve({ data: [] })).then(function (rc) {
-        var l = rc.data || [];
-        mn.innerHTML = l.length ? '<div class="card">' + l.map(function (c) { return '<div class="conv" data-id="' + c.id + '">' + avatar(c) + '<div class="t"><b>' + U.esc(c.apelido) + FL.estrela(c) + '</b><span>' + nomes(c) + ' · ' + U.esc(c.cidade) + '</span></div></div>'; }).join('') + '</div>'
-          : '<div class="vazio">' + (tipo === 'seguidores' ? 'Ninguém segue vocês ainda.' : 'Vocês ainda não seguem ninguém.') + '</div>';
-        FL.preencher(mn);
-        U.$$('.conv', mn).forEach(function (d) { d.onclick = function () { irPara(function () { verCasal(d.dataset.id); }); }; });
-      });
+      var d = r.data || {}, l = d.lista || [], oc = d.ocultos || 0;
+      var mais = oc ? '<div class="card seg-oc" id="segoc"><b>+' + oc + ' ' + (oc === 1 ? 'perfil segue' : 'perfis seguem') + ' vocês</b><p class="mu sm">Na conta Free aparecem só os seguidores que vocês também seguem. Virem Premium para ver todos.</p><button class="b bo" id="segpr">👑 Ver planos Premium</button></div>' : '';
+      mn.innerHTML = mais + (l.length ? '<div class="card">' + l.map(function (c) { return linhaPessoa(c); }).join('') + '</div>'
+        : oc ? '' : '<div class="vazio">' + (tipo === 'seguidores' ? 'Ninguém segue vocês ainda.' : 'Vocês ainda não seguem ninguém.') + '</div>');
+      ligarPessoas(mn);
+      if (U.$('#segpr', mn)) U.$('#segpr', mn).onclick = function () { telaPremium('Ver todos os seguidores é exclusivo do Premium.'); };
     }).catch(function (e) { mn.innerHTML = '<div class="vazio">' + U.esc(FL.erro(e)) + '</div>'; });
   }
+  /* 1.8.2: quem visitou o perfil (só Premium; o servidor recusa Free sem devolver dados) */
+  function telaVisitantes() {
+    var mn = casca('Visitas', '<div class="vazio"><span class="spin"></span></div>', { voltar: true, semAviso: true });
+    if (!FL.isPremium(S.me)) {
+      mn.innerHTML = '<div class="card vis-free" id="visfree"><div class="vis-cad">🔒</div><h3>Quem visitou o perfil de vocês</h3><p class="mu">Ver quem visitou o perfil (com foto, apelido e quando visitou) é exclusivo do Premium.</p><button class="b bo" id="vispr">👑 Virar Premium</button></div>';
+      U.$('#vispr', mn).onclick = function () { telaPremium('Ver quem visitou o perfil é exclusivo do Premium.'); };
+      return;
+    }
+    sb.rpc('fl_meus_visitantes', { p_lim: 200, p_off: 0 }).then(function (r) {
+      if (r.error) throw r.error;
+      var l = r.data || [];
+      mn.innerHTML = l.length ? '<div class="card" id="vislst"><p class="mu sm">Mais recentes primeiro. Cada perfil aparece uma vez, com a última visita.</p>' + l.map(function (c) { return linhaPessoa(c, '<span class="vis-q">👁️ visitou ' + quandoVisita(c.visitou_em) + '</span>'); }).join('') + '</div>'
+        : '<div class="vazio">Ninguém visitou o perfil de vocês ainda.</div>';
+      ligarPessoas(mn);
+    }).catch(function (e) { mn.innerHTML = '<div class="vazio">' + U.esc(FL.erro(e)) + '</div>'; });
+  }
+  function quandoVisita(d) { var q = U.quando(d); return q === 'agora' ? 'agora' : /\//.test(q) ? 'em ' + q : 'há ' + q; }
   function editarPerfil() {
     casca('Editar perfil', '<div class="card" id="cf">' + formCasal(S.me, false) + '<button class="b" id="f_ok">Salvar</button></div>', { voltar: true, semAviso: true });
     var el = U.$('#cf'), st = ligarForm(el, S.me.fotos);

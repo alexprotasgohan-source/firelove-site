@@ -18,13 +18,27 @@ var Live = (function () {
   var ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }] };
   var MAX_PALCO = 5, DIR_SOLO = 6, MAXD = 4, S_MAX = 16, B_DONO = 2500000, B_REPASSE = 1600000, B_MIN = 120000, B_MAXV = 1200000;
   L.MAX_CONVIDADOS = MAX_PALCO - 1;
+  /* 1.8.6: TURN opcional (fl_settings.live_ice = [{urls, username, credential}], ADM › Ajustes › Lives). Sem TURN, redes móveis/NAT
+     "simétrico" podem não conectar. Não existe TURN público grátis sem conta (o openrelay.metered.ca saiu do ar). */
+  var ICE_BASE = ICE.iceServers.slice();
+  L.setIce = function (extra) {
+    var ok = Array.isArray(extra) ? extra.filter(function (x) { return x && x.urls; }) : [];
+    ICE.iceServers = ICE_BASE.concat(ok);
+    return ok.length;
+  };
   L.suportado = function () { return !!(window.RTCPeerConnection && navigator.mediaDevices && navigator.mediaDevices.getUserMedia); };
   L.atual = null;   /* sala aberta (uma por vez) */
 
   function ssGet(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
   function ssSet(k, v) { try { sessionStorage.setItem(k, v); } catch (e) {} }
+  /* 1.8.6: CAUSA do "convidado não entra" (travava em "Abrindo câmera e microfone… / Conectando…"): o supabase-js devolve o MESMO
+     canal quando já existe um com o mesmo nome. Quem estava ASSISTINDO e aceitava o convite reaproveitava o canal da sala antiga
+     (já inscrito): o subscribe novo não fazia nada (nenhuma resposta, nenhum erro) e, 0,5 s depois, a sala antiga apagava esse canal.
+     Agora qualquer canal antigo "live:<id>" é removido ANTES de criar o novo, e a sala antiga só remove o canal se ainda for o dela. */
   function canal(sb, id) {
-    return sb.auth.getSession().then(function (r) {
+    var topo = 'realtime:live:' + id;
+    var velhos = (sb.getChannels ? sb.getChannels() : []).filter(function (c) { return c.topic === topo; });
+    return Promise.all(velhos.map(function (c) { return Promise.resolve(sb.removeChannel(c)).catch(function () {}); })).then(function () { return sb.auth.getSession(); }).then(function (r) {
       if (r.data && r.data.session && sb.realtime && sb.realtime.setAuth) sb.realtime.setAuth(r.data.session.access_token);
       return sb.channel('live:' + id, { config: { private: true, broadcast: { self: false, ack: false } } });
     });
@@ -96,7 +110,16 @@ var Live = (function () {
     var upPc = null;          /* convidado: meu vídeo -> dono */
     var arv = {};             /* dono: árvore {id: {pai, d, ok, cap, n, guest, t}} */
     var tentJoin = 0, tJoin = null, tVia = null, tRefaz = null, noPalco = false, tEntrar = null;
-    var repassa = !!o.repassar;
+    var repassa = !!o.repassar, falhasIce = 0, inscrito = false, tSub = null;
+    var MSG_REDE = 'a conexão de vídeo não passa por esta rede (comum no 4G/5G de algumas operadoras e em Wi-Fi de empresa). Conectem os dois aparelhos a um Wi-Fi comum e toquem em Tentar de novo.';
+    /* 1.8.6: mensagem clara + "Tentar de novo" (e opcional "Só assistir") na faixa de informação */
+    function falha(msg, tentar, extra) {
+      info.innerHTML = '<span>' + U.esc(msg) + '</span>' + (tentar ? '<button class="live-tenta" type="button">↻ Tentar de novo</button>' : '') + (extra ? '<button class="live-tenta b2" type="button">' + U.esc(extra.txt) + '</button>' : '');
+      var bs = info.querySelectorAll('.live-tenta');
+      if (tentar && bs[0]) bs[0].onclick = function () { info.textContent = ''; tentar(); };
+      if (extra && bs[tentar ? 1 : 0]) bs[tentar ? 1 : 0].onclick = function () { info.textContent = ''; extra.fn(); };
+      m.erro = msg;
+    }
     m.sala = { estado: function () { return { papel: papel, palco: palco.slice(), filhos: Object.keys(filhos), pai: pai, arv: JSON.parse(JSON.stringify(arv)), recebidos: Object.keys(recebidos).length, nTotal: nTotal }; } };
 
     /* ---- sinal (ICE em lotes) ---- */
@@ -294,7 +317,7 @@ var Live = (function () {
       sinal({ t: 'join', to: hostId, evita: evita || null });
       tJoin = setTimeout(function () {
         if (paiPc || fim) return;
-        if (++tentJoin > 8) { info.textContent = 'Quem transmite não respondeu. A live pode ter acabado.'; return; }
+        if (++tentJoin > 8) { falha('Quem transmite não respondeu. A live pode ter acabado ou a internet dele caiu.', function () { tentJoin = 0; pedirAoDono(); }); return; }
         pedirAoDono(evita);
       }, 4000);
     }
@@ -320,9 +343,15 @@ var Live = (function () {
       pc.onicecandidate = function (e) { if (e.candidate) iceEnviar(p.from, 'd', e.candidate.toJSON()); };
       pc.onconnectionstatechange = function () {
         if (paiPc !== pc) return;
-        if (pc.connectionState === 'connected' && !okEnviado) { okEnviado = true; info.textContent = ''; sinal({ t: 'ok', to: hostId, pai: pai, cap: repassa && !noPalco ? 2 : 0 }); }
+        if (pc.connectionState === 'connected' && !okEnviado) { okEnviado = true; falhasIce = 0; info.textContent = ''; sinal({ t: 'ok', to: hostId, pai: pai, cap: repassa && !noPalco ? 2 : 0 }); }
         if (/failed|disconnected/.test(pc.connectionState)) setTimeout(function () {
-          if (paiPc === pc && /failed|disconnected|closed/.test(pc.connectionState)) perdiPai(pc.connectionState === 'failed' && pai === hostId && !Object.keys(recebidos).length ? 'Não foi possível conectar (rede bloqueia conexão direta). Tentando de novo…' : 'Reconectando…');
+          if (paiPc !== pc || !/failed|disconnected|closed/.test(pc.connectionState)) return;
+          var semNada = pc.connectionState === 'failed' && !Object.keys(recebidos).length;
+          if (semNada && ++falhasIce >= 3) {   /* 1.8.6: 3 tentativas sem imagem = a rede não deixa passar (sem TURN) */
+            try { pc.close(); } catch (e) {} paiPc = null; pai = null; desenhar();
+            return falha(MSG_REDE, function () { falhasIce = 0; tentJoin = 0; pedirAoDono(); });
+          }
+          perdiPai(semNada ? 'Não deu para conectar o vídeo (a rede bloqueou). Tentando de novo…' : 'Reconectando…');
         }, 5000);
       };
       pc.setRemoteDescription(p.sdp).then(function () { return pc.createAnswer(); }).then(function (a) { return pc.setLocalDescription(a); })
@@ -344,7 +373,7 @@ var Live = (function () {
       pc.onconnectionstatechange = function () {
         if (upPc !== pc) return;
         if (pc.connectionState === 'connected') { info.textContent = ''; upQualidade(); }
-        if (pc.connectionState === 'failed') info.textContent = 'Seu vídeo não chegou a quem transmite (rede bloqueia conexão direta). Tente outro Wi-Fi.';
+        if (pc.connectionState === 'failed') falha('Seu vídeo não chegou a quem transmite: ' + MSG_REDE, function () { if (upPc) { try { upPc.close(); } catch (e) {} upPc = null; } subirVideo(); });
       };
       pc.createOffer().then(function (of) { return pc.setLocalDescription(of); }).then(function () { sinal({ t: 'offer', k: 'u', to: hostId, sdp: pc.localDescription.toJSON() }); }).catch(function () {});
     }
@@ -439,7 +468,7 @@ var Live = (function () {
       if (paiPc) try { paiPc.close(); } catch (e) {}
       if (upPc) try { upPc.close(); } catch (e) {}
       FL.pararStream(stream); stream = null;
-      setTimeout(function () { if (ch) sb.removeChannel(ch); }, 500);
+      var chV = ch; setTimeout(function () { if (chV && (!sb.getChannels || sb.getChannels().indexOf(chV) >= 0)) sb.removeChannel(chV); }, 500);   /* 1.8.6 */
       if (L.atual === m) L.atual = null;
       if (sou('host') && L.aoEncerrar) try { L.aoEncerrar(); } catch (e) {}
     }
@@ -483,8 +512,15 @@ var Live = (function () {
       return canal(sb, live.id).then(function (c) {
         ch = c;
         ch.on('broadcast', { event: 'sinal' }, aoSinal);
+        var meu = ch; inscrito = false; clearTimeout(tSub);
+        var refazer = function () { if (fim) return; clearInterval(tEntrar); var v = ch; ch = null; Promise.resolve(v ? sb.removeChannel(v) : null).catch(function () {}).then(function () { if (!fim) conectar(); }); };
+        tSub = setTimeout(function () { if (!inscrito && ch === meu && !fim) falha('Não conseguimos conectar à live (internet lenta ou instável).', refazer); }, 15000);   /* 1.8.6 */
         ch.subscribe(function (st) {
+          if (ch !== meu) return;
           if (st === 'SUBSCRIBED') {
+            clearTimeout(tSub);
+            if (inscrito) { if (sou('host')) anunciarPalco(); else if (!paiPc && !noPalco) pedirAoDono(); return; }   /* reconectou sozinho */
+            inscrito = true; if (m.erro) { m.erro = null; info.textContent = ''; }
             if (sou('host')) {
               info.textContent = 'Você está AO VIVO. Até ' + o.maxViewers + ' espectadores. Toque 👥 para chamar alguém online para a live.';
               sinal({ t: 'inicio' }); anunciarPalco(); setTimeout(function () { if (!fim && /AO VIVO/.test(info.textContent)) info.textContent = ''; }, 7000);
@@ -493,9 +529,12 @@ var Live = (function () {
               info.textContent = 'Entrando no palco…';
               var ent = function () { if (!noPalco && !fim) sinal({ t: 'entrar', to: hostId, conv: o.conv, sid: stream ? stream.id : null, ap: me.apelido }); };
               esperado = hostId;   /* o dono abre o vídeo "down" para o convidado quando aceita o "entrar" */
-              ent(); var k = 0; tEntrar = setInterval(function () { if (noPalco || ++k > 6) { clearInterval(tEntrar); if (!noPalco && !fim) deixarPalco('Não deu para entrar no palco agora.'); return; } ent(); }, 3000);
+              ent(); var k = 0; tEntrar = setInterval(function () { if (noPalco || ++k > 6) { clearInterval(tEntrar); if (!noPalco && !fim) { sb.rpc('fl_live_sair', { p_conv: o.conv }).then(function () {}, function () {}); deixarPalco('Quem transmite não confirmou sua entrada no palco (o convite pode ter sido cancelado). Você continua assistindo.'); } return; } ent(); }, 3000);
             } else { pedirAoDono(); }
-          } else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') info.textContent = sou('host') ? 'Falha na conexão da live (' + st + ').' : 'Sem acesso à live (exclusivo Premium) ou falha de conexão.';
+          } else if ((st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') && !inscrito) {
+            clearTimeout(tSub);
+            falha(st === 'TIMED_OUT' ? 'A conexão com a live demorou demais (internet lenta).' : sou('host') ? 'Falha na conexão da live.' : 'Não deu para entrar na live: ela pode ter acabado, ou o seu Premium venceu, ou a internet caiu.', refazer);
+          }
         });
         ligarComentarios(sb, m, sinal, me, live.id);
       });
@@ -503,7 +542,10 @@ var Live = (function () {
     m.iniciar = function () {
       if (sou('viewer')) { info.textContent = 'Conectando à live…'; desenhar(); return conectar(); }
       info.textContent = 'Abrindo câmera e microfone…';
-      return ligarCamera().then(function () {
+      var tCam;   /* 1.8.6: o pedido de permissão do iPhone pode ficar parado: limite de 25 s */
+      var cam = Promise.race([ligarCamera(), new Promise(function (_, rej) { tCam = setTimeout(function () { var e = new Error('tempo'); e.name = 'FLTempo'; rej(e); }, 25000); })]);
+      return cam.then(function () {
+        clearTimeout(tCam); if (fim) return FL.pararStream(stream);
         if (sou('guest')) noPalco = false;
         desenhar();
         if (sou('host') && !live) {
@@ -512,9 +554,12 @@ var Live = (function () {
         }
         return conectar();
       }).catch(function (e) {
-        info.textContent = e && e.name ? FL.erroCamera(e) : FL.erro(e);
+        clearTimeout(tCam); if (fim) return;
         FL.pararStream(stream); stream = null;
-        if (sou('guest') && o.conv) sb.rpc('fl_live_sair', { p_conv: o.conv }).then(function () {});
+        var msg = e && e.name === 'FLTempo' ? 'A câmera e o microfone não abriram. ' + (window.IOS || /iPhone|iPad/.test(navigator.userAgent) ? 'No iPhone: toque em "aA" na barra do Safari › Ajustes do Site › Câmera e Microfone = Permitir (ou Ajustes › Safari).' : 'Permita câmera e microfone para este site.')
+          : e && e.name ? FL.erroCamera(e) : FL.erro(e);
+        if (sou('guest')) falha(msg, function () { m.iniciar(); }, { txt: '👀 Só assistir', fn: function () { sb.rpc('fl_live_sair', { p_conv: o.conv }).then(function () {}, function () {}); deixarPalco(null); conectar(); } });
+        else falha(msg, function () { m.iniciar(); });
       });
     };
     m.palco = function () { return palco.slice(); };

@@ -8,7 +8,7 @@
 var W0 = 1080, H0 = 1920;
 var RED = '#e22428', FIRE = '#ff7a18', PINK = '#ff2e78', GOLD = '#f5b301', YEL = '#ffc43c', INK = '#16060c', WHITE = '#ffffff', WARM = '#ffcdaa';
 var RAW = 'https://raw.githubusercontent.com/aleborges103-prog/ManuDesk/main/extras/firelove/comercial/';
-var DEF_LINKS = { web: 'firelove.com.br/app/', apk: 'firelove.com.br/FireLove.apk' };
+var DEF_LINKS = { web: 'firelove.com.br/app', apk: 'firelove.com.br/FireLove.apk' };   // 1.8.4: domínio próprio (antes is.gd/fireloveapp e is.gd/fireloveapk)
 var MAXP = 6;
 var DIAS_NOME = { 1: 'diario', 7: 'semanal', 15: 'quinzenal', 30: 'mensal', 31: 'mensal', 60: 'bimestral', 90: 'trimestral', 120: 'quadrimestral', 180: 'semestral', 365: 'anual', 366: 'anual', 730: 'bienal' };
 
@@ -165,14 +165,16 @@ function chip(text, col) {
   g.font = '800 ' + fs + 'px ' + FM; g.fillStyle = WHITE; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 20 + w / 2, 20 + h / 2 + 1);
   cache[key] = c; return c;
 }
-function linkCard(lab, url, hint) {
-  var key = ['lc', lab, url, hint, A.fontOk].join('|'); if (cache[key]) return cache[key];
+// 1.8.4: os dois links usam o MESMO tamanho (o maior que faz o link mais comprido caber na caixa, 70 -> mín. 30 px)
+function linkSize(urls) { var key = ['ls', urls.join('|'), A.fontOk].join('|'); if (cache[key]) return cache[key]; var g = mkCanvas(4, 4).getContext('2d'), s = 70; urls.forEach(function (u) { s = Math.min(s, fitFont(g, u, function (z) { return '900 ' + z + 'px ' + FM; }, 70, 900 - 60, 30)); }); cache[key] = s; return s; }
+function linkCard(lab, url, hint, size) {
+  var key = ['lc', lab, url, hint, size, A.fontOk].join('|'); if (cache[key]) return cache[key];
   var w = 900, h = 200, c = mkCanvas(w + 40, h + 44), g = c.getContext('2d');
   g.fillStyle = 'rgba(0,0,0,0.45)'; rrect(g, 24, 30, w, h, 38); g.fill();
   g.fillStyle = 'rgba(255,255,255,0.98)'; rrect(g, 20, 20, w, h, 38); g.fill();
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = '800 34px ' + FM; g.fillStyle = RED; g.fillText(lab, 20 + w / 2, 20 + 44);
-  fitFont(g, url, function (s) { return '900 ' + s + 'px ' + FM; }, 70, w - 60, 30); g.fillStyle = INK; g.fillText(url, 20 + w / 2, 20 + 108);
+  fitFont(g, url, function (s) { return '900 ' + s + 'px ' + FM; }, size || 70, w - 60, 30); g.fillStyle = INK; g.fillText(url, 20 + w / 2, 20 + 108);
   g.font = '600 28px ' + FM; g.fillStyle = '#6e5055'; g.fillText(hint, 20 + w / 2, 20 + 166);
   cache[key] = c; return c;
 }
@@ -269,9 +271,9 @@ function drawEnd(ctx, u, T, S, links) {
     var w1 = S.slog - S.cta + 0.85;   // "O fogo é de vocês." acompanha a fala do slogan
     putCenter(ctx, glowText('O fogo é de vocês.', 84, YEL, PINK), W0 / 2, 600, 1, clamp((v - w1) / 0.3));
     putCenter(ctx, glowText('O segredo, também.', 84, WHITE, PINK), W0 / 2, 700, 1, clamp((v - w1 - 1.25) / 0.3));
-    var li = S.inst - S.cta;
-    popAt(ctx, linkCard('ANDROID (APK)', links.apk, 'baixe e instale'), W0 / 2, 900, v, li + 0.1);
-    popAt(ctx, linkCard('iPHONE e PC', links.web, 'abra no Safari › Adicionar à Tela de Início'), W0 / 2, 1130, v, li + 1.9);
+    var li = S.inst - S.cta, lsz = linkSize([links.apk, links.web]);
+    popAt(ctx, linkCard('ANDROID (APK)', links.apk, 'baixe e instale', lsz), W0 / 2, 900, v, li + 0.1);
+    popAt(ctx, linkCard('iPHONE e PC', links.web, 'abra no Safari › Adicionar à Tela de Início', lsz), W0 / 2, 1130, v, li + 1.9);
     popAt(ctx, badge18(true), W0 / 2, 1320, v, 0.6);
     var ps = n ? priceStrip(P) : null; if (ps) popAt(ctx, ps, W0 / 2, 1405 + ps.height / 2, v, 0.9);
     putCenter(ctx, smallText('Planos Premium por Pix · Sem renovação automática', 30, '#ffd7c3'), W0 / 2, 1405 + (ps ? ps.height : 0) + 40, 1, clamp((v - 1.1) / 0.3));
@@ -458,7 +460,7 @@ function generate(opts) {
   });
 }
 
-var API = { schedule: schedule, priceClips: priceClips, nameClip: nameClip, normPlans: normPlans, drawEnd: drawEnd, background: background, load: load, generate: generate,
+var API = { versao: '1.8.4', schedule: schedule, priceClips: priceClips, nameClip: nameClip, normPlans: normPlans, drawEnd: drawEnd, background: background, load: load, generate: generate,
   pickMime: pickMime, supported: supported, fixWebmDuration: fixWebmDuration, money: money, assets: A, W: W0, H: H0, DEF_LINKS: DEF_LINKS,
   setAssets: function (o) { for (var k in o) A[k] = o[k]; cache = {}; } };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.FLComercial = API;
