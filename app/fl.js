@@ -50,7 +50,7 @@ var FL = (function () {
     if (/FL_NUMERO_PROIBIDO/.test(m)) return Filtro.MSG;
     if (/FL_EMAIL_BANIDO|Database error saving new user/i.test(m)) return 'Este e-mail foi banido do FireLove e não pode ser usado.';
     if (/banned/i.test(m)) return 'Esta conta foi banida do FireLove.';
-    var ct = m.match(/FL_(?:CURTIR|PUSH): ?([^\n]*)/); if (ct) return ct[1];   /* 1.8.6 */
+    var ct = m.match(/FL_(?:CURTIR|PUSH|POST): ?([^\n]*)/); if (ct) return ct[1];   /* 1.8.6 */
     if (/FL_SO_PREMIUM/.test(m)) return 'Isso é exclusivo do Premium.';
     var mi = m.match(/FL_MIDIAS(?:_GRANDE)?: ?([^\n]*)/); if (mi) return mi[1].charAt(0).toUpperCase() + mi[1].slice(1) + '.';   /* 1.8.5 */
     if (/Invalid login credentials/i.test(m)) return 'E-mail ou senha incorretos.';
@@ -152,7 +152,7 @@ var FL = (function () {
     el = el || document;
     var imgs = U.$$('img[data-foto]', el).filter(function (i) { return i.dataset.ok !== '1'; });
     var vids = U.$$('video[data-video]', el).filter(function (i) { return i.dataset.ok !== '1'; });
-    U.$$('[data-ver]', el).forEach(function (i) { if (!i.dataset.ligado) { i.dataset.ligado = '1'; i.onclick = function (ev) { ev.stopPropagation(); D.verFoto(i.dataset.ver, i.dataset.esp); }; } });
+    U.$$('[data-ver]', el).forEach(function (i) { if (!i.dataset.ligado) { i.dataset.ligado = '1'; i.onclick = function (ev) { ev.stopPropagation(); D.verFoto(i.dataset.ver, i.dataset.esp, i.dataset.qc); }; } });
     D.espProteger(el);   /* 1.7.5: vídeos com a marca do espectador não entram na tela cheia nativa (que esconderia a marca) */
     D.ligarCarrossel(el);   /* 1.8.5: posts com várias mídias */
     if (!imgs.length && !vids.length) return Promise.resolve();
@@ -162,9 +162,16 @@ var FL = (function () {
     });
   };
   /* Visualizador de foto em tela cheia com X para fechar */
-  D.verFoto = function (path, dono) {   /* 1.7.5: dono = id de quem postou; se não for eu, a marca do espectador cobre a tela */
+  /* 1.8.8: na tela cheia de uma POSTAGEM, botão "❤️ N · Ver curtidas" (o número vem do contador da tela de baixo, sempre atual).
+     O toque é tratado no app (clique em .lkn[data-qc] abre a lista de quem curtiu). */
+  D.lkChip = function (post) {
+    if (!post) return '';
+    var c = document.querySelector('.lkn[data-qc="' + String(post).replace(/"/g, '') + '"]'), n = c ? (+c.textContent || 0) : null;
+    return '<button type="button" class="visor-lk lkn" data-qc="' + U.esc(post) + '" aria-label="Ver quem curtiu">❤️ ' + (n == null ? '' : n + ' · ') + 'Ver curtidas</button>';
+  };
+  D.verFoto = function (path, dono, post) {   /* 1.7.5: dono = id de quem postou; se não for eu, a marca do espectador cobre a tela. 1.8.8: post = id (curtidas) */
     var v = document.createElement('div'); v.className = 'visor';
-    v.innerHTML = '<button class="visor-x" aria-label="Fechar">✕</button><div class="visor-c"><span class="spin"></span></div>' + D.espHtml(dono, 'tela') + D.espAvisoHtml(dono);
+    v.innerHTML = '<button class="visor-x" aria-label="Fechar">✕</button><div class="visor-c"><span class="spin"></span></div>' + D.espHtml(dono, 'tela') + D.espAvisoHtml(dono) + D.lkChip(post);
     document.body.appendChild(v);
     var m = { el: v, fechar: function () { if (v.parentNode) v.parentNode.removeChild(v); var i = MODAIS.indexOf(m); if (i >= 0) MODAIS.splice(i, 1); } };
     MODAIS.push(m);
@@ -924,16 +931,16 @@ var FL = (function () {
   };
   /* tela cheia do app com várias mídias (deslizar, contador, bolinhas); itens [{p|url, t}], dono = id de quem postou (marca do espectador),
      apelido = autor (marca d'água do vídeo, só na tela). Volta do Android/✕/Esc fecham. */
-  D.verMidias = function (itens, inicio, dono, apelido) {
+  D.verMidias = function (itens, inicio, dono, apelido, post) {   /* 1.8.8: post = id da postagem (botão de curtidas) */
     itens = (itens || []).filter(function (x) { return x && (x.p || x.url); });
     if (!itens.length) return;
     var v = document.createElement('div'); v.className = 'visor visor-car';
     var slides = itens.map(function (x, k) {
       var src = x.url ? ' src="' + x.url + '"' : '', dp = x.url ? '' : (x.t === 'video' ? ' data-video="' : ' data-foto="') + String(x.p).replace(/"/g, '') + '"';
-      return x.t === 'video' ? '<div class="wm-v">' + '<video controls playsinline preload="metadata"' + src + dp + '></video>' + (D.marcaOn(D.CFG) ? D.marcaVideoHtml(apelido) : '') + '</div>'
+      return x.t === 'video' ? '<div class="wm-v">' + '<video controls playsinline preload="metadata"' + src + dp + '></video>' + (D.marcaOn(D.CFG) && apelido !== false ? D.marcaVideoHtml(apelido) : '') + '</div>'
         : '<img alt=""' + src + dp + '>';
     });
-    v.innerHTML = '<button class="visor-x" aria-label="Fechar">✕</button>' + D.carHtml(slides, { cls: 'tela', inicio: inicio || 0 }) + D.espHtml(dono, 'tela');
+    v.innerHTML = '<button class="visor-x" aria-label="Fechar">✕</button>' + D.carHtml(slides, { cls: 'tela', inicio: inicio || 0 }) + D.espHtml(dono, 'tela') + D.lkChip(post);
     document.body.appendChild(v);
     var tecla = function (e) { var c = U.$('.car', v); if (e.key === 'Escape') m.fechar(); else if (e.key === 'ArrowRight') D.carIr(c, D.carIndice(c) + 1); else if (e.key === 'ArrowLeft') D.carIr(c, D.carIndice(c) - 1); };
     var m = { el: v, fechar: function () { carPausar(v); if (v.parentNode) v.parentNode.removeChild(v); document.removeEventListener('keydown', tecla); var i = MODAIS.indexOf(m); if (i >= 0) MODAIS.splice(i, 1); } };
