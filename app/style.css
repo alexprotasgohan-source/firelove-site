@@ -346,7 +346,7 @@ header button.hv{min-width:44px;min-height:40px;font-size:24px;line-height:1;pad
 .wm-v .wm-txt{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-40deg);display:flex;align-items:center;gap:.28em;line-height:1;color:rgba(255,255,255,.42);font-weight:800;font-size:clamp(18px,9vw,64px);white-space:nowrap;text-shadow:0 1px 4px rgba(0,0,0,.45);pointer-events:none}
 .wm-v .wm-site{position:absolute;right:8px;bottom:44px;display:flex;align-items:center;gap:4px;color:rgba(255,255,255,.78);font-weight:700;font-size:12px;text-shadow:0 1px 3px rgba(0,0,0,.7);pointer-events:none}
 .tmp-tag{display:inline-block;background:#fff1d6;color:#7a4a00;border:1px solid #f0c674;border-radius:10px;padding:3px 9px;font-size:13px;font-weight:700;margin:6px 0}
-.fv .tmp-tag{background:rgba(255,241,214,.15);color:#ffd27a;border-color:rgba(240,198,116,.5)}
+.fv:not(.fv-feed) .tmp-tag{background:rgba(255,241,214,.15);color:#ffd27a;border-color:rgba(240,198,116,.5)}
 .gf{position:relative}
 .gf .gf-tmp{position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;font-weight:700;border-radius:8px;padding:1px 5px}
 header{z-index:20}
@@ -416,7 +416,7 @@ html.esp-travar,html.esp-travar body{overflow:hidden}
 header button.hn{position:relative;padding:7px 10px}
 header button.hn .bd{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#fff;color:var(--c);font-size:11px;font-weight:800;line-height:18px;text-align:center}
 a.mencao{color:var(--c);font-weight:700;text-decoration:none}
-.fv a.mencao{color:#ffb4a8}
+.fv:not(.fv-feed) a.mencao{color:#ffb4a8}
 .msug{background:#fff;border:1px solid var(--bd);border-radius:12px;box-shadow:0 6px 18px rgba(0,0,0,.12);margin:6px 0 8px;overflow:hidden;max-height:300px;overflow-y:auto}
 .msug-i{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;padding:9px 12px;text-align:left;border-bottom:1px solid #f2eae7;min-height:48px}
 .msug-i:last-child{border-bottom:0}
@@ -426,7 +426,7 @@ a.mencao{color:var(--c);font-weight:700;text-decoration:none}
 .msug-i b{color:var(--tx);font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .msug-i small{color:var(--mu);font-size:12px}
 .msug-vazio{padding:10px 12px;color:var(--mu);font-size:14px}
-.fv .msug{color:var(--tx)}
+.fv:not(.fv-feed) .msug{color:var(--tx)}
 .gf video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 .gf-vid{position:absolute;z-index:2;top:6px;right:6px;background:rgba(0,0,0,.55);color:#fff;border-radius:10px;font-size:11px;padding:2px 6px;pointer-events:none}
 .fv-img video{max-width:100%;max-height:62vh;display:block}
@@ -592,8 +592,8 @@ a.mencao{color:var(--c);font-weight:700;text-decoration:none}
 .com .clk span{min-height:13px;font-weight:700}
 .com .clk.on span{color:var(--c)}
 .com .clk:active i{transform:scale(1.25)}
-.fv .com .clk{color:#e9d9d5}
-.fv .com .clk.on span{color:#ffb4a8}
+.fv:not(.fv-feed) .com .clk{color:#e9d9d5}
+.fv:not(.fv-feed) .com .clk.on span{color:#ffb4a8}
 .av-acoes{margin:0 0 10px;gap:8px}
 .av-acoes .s{flex:1}
 .notif{position:relative;cursor:pointer}
@@ -634,7 +634,7 @@ a.mencao{color:var(--c);font-weight:700;text-decoration:none}
 /* 1.8.8: ver quem curtiu — número tocável e lista em folha (bottom sheet) por cima de tudo (inclusive visualizadores z 90) */
 .lkn{display:inline-block;padding:6px 8px;margin:-6px -4px -6px -2px;border-radius:10px;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px;-webkit-tap-highlight-color:rgba(0,0,0,.08)}
 .lkn:active{background:rgba(0,0,0,.07)}
-.fv .lkn:active{background:rgba(255,255,255,.15)}
+.fv:not(.fv-feed) .lkn:active{background:rgba(255,255,255,.15)}
 .ov.folha{z-index:95;align-items:flex-end;padding:0}
 .ov.folha .mdl{border-radius:18px 18px 0 0;max-width:520px;max-height:78vh;padding-bottom:env(safe-area-inset-bottom);animation:qcSobe .18s ease-out}
 .ov.folha .mdl-h{position:sticky;top:0;background:#fff;z-index:1;padding-bottom:8px;border-bottom:1px solid var(--bd)}
@@ -649,7 +649,7 @@ a.mencao{color:var(--c);font-weight:700;text-decoration:none}
 .selo-of.mini{font-size:9px;padding:1px 5px;border-radius:5px;margin-left:2px}
 .av-of{object-fit:cover;cursor:default}
 .com.com-of .cb b{color:#1e4fa8}
-.fv .com.com-of .cb b{color:#9cc3ff}
+.fv:not(.fv-feed) .com.com-of .cb b{color:#9cc3ff}
 .adm-com-id{display:flex;align-items:center;gap:8px;margin:10px 0 4px;font-size:13px;color:var(--mu)}
 .adm-foto-prev{display:flex;align-items:center;gap:14px;margin-top:6px}
 .av.adm-prev{width:72px;height:72px;border-radius:50%;object-fit:cover;flex:0 0 auto}
@@ -682,8 +682,8 @@ img.rx-ic{object-fit:contain;-webkit-user-drag:none;pointer-events:none}
 .com .clk .rx-cn{display:inline-flex;align-items:center;gap:2px;min-height:13px;font-weight:700}
 .com .clk .rx-cn .rx-ic.mini{font-size:10px;width:12px;height:12px}
 .com .clk.on .rx-cn b{color:var(--c)}
-.fv .com .clk.on .rx-cn b{color:#ffb4a8}
-.fv .rx-ic.mini,.visor-lk .rx-ic.mini{background:#2a2a2a;box-shadow:0 0 0 1.5px #2a2a2a}
+.fv:not(.fv-feed) .com .clk.on .rx-cn b{color:#ffb4a8}
+.fv:not(.fv-feed) .rx-ic.mini,.visor-lk .rx-ic.mini{background:#2a2a2a;box-shadow:0 0 0 1.5px #2a2a2a}
 .rx-bar{position:fixed;z-index:300;display:flex;align-items:flex-end;gap:2px;padding:6px 7px;background:#fff;border-radius:999px;box-shadow:0 6px 22px rgba(0,0,0,.28),0 0 0 1px rgba(0,0,0,.05);max-width:calc(100vw - 12px);overflow-x:auto;overflow-y:visible;scrollbar-width:none;animation:rxBarIn .16s ease-out;touch-action:none}
 .rx-bar::-webkit-scrollbar{display:none}
 .rx-bar.saindo{opacity:0;transform:scale(.9);transition:all .12s}
@@ -719,3 +719,38 @@ img.rx-ic{object-fit:contain;-webkit-user-drag:none;pointer-events:none}
 .com [data-perfil-com]{cursor:pointer}
 .com .com-au{display:block;flex:0 0 auto;line-height:0;align-self:flex-start}
 .com b.com-nome:hover{text-decoration:underline}
+/* 1.9.2: aba Fotos do perfil — o visualizador mostra o MESMO cartão do feed (postCard); comentários só pelo botão 💬.
+   z 45 (abaixo das janelas .ov z 50) para o menu ⋯, denúncia e confirmações aparecerem por cima; tela cheia (.visor z 90) e Curtidas (z 95) também. */
+.fv.fv-feed{z-index:45;background:var(--bg,#f6efed);color:var(--tx);overflow-y:auto;-webkit-overflow-scrolling:touch;display:block}
+.fv-feed .fv-top{position:sticky;top:0;z-index:6;background:#1a0d0b;color:#fff}
+.fv-feed .fv-tt{flex:1;font-size:16px}
+.fv-feed .fv-top .fv-a{position:static;transform:none;width:40px;height:40px;background:rgba(255,255,255,.16);font-size:26px}
+.fv-feed .fv-top .fv-a[disabled]{opacity:.3}
+.fv-feed .fv-n{min-width:34px;text-align:center}
+.fv-corpo{max-width:640px;margin:0 auto;padding:10px 10px calc(24px + env(safe-area-inset-bottom))}
+.fv-feed .card.post{margin-bottom:0}
+.fv-feed .post .pmid{object-fit:contain;max-height:78vh}
+/* 1.9.2: botão Live do cabeçalho — bolinha vermelha = nenhuma live; VERDE pulsando = tem live ao vivo que você pode ver */
+header button.live-btn{display:inline-flex;align-items:center;gap:5px}
+.live-btn .ldot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#e0281e;flex:0 0 10px}
+.live-btn.on .ldot{background:#19b85a;box-shadow:0 0 0 0 rgba(25,184,90,.6);animation:ldPulso 1.6s ease-out infinite}
+@keyframes ldPulso{0%{box-shadow:0 0 0 0 rgba(25,184,90,.6)}70%{box-shadow:0 0 0 7px rgba(25,184,90,0)}100%{box-shadow:0 0 0 0 rgba(25,184,90,0)}}
+@media (prefers-reduced-motion:reduce){.live-btn.on .ldot{animation:none}}
+/* 1.9.3 🎭 máscara */
+.msk-pan{display:flex;flex-direction:column;gap:6px;padding:8px 6px}
+.msk-pan[hidden]{display:none}
+.msk-live{position:absolute;left:0;right:0;top:calc(max(12px,env(safe-area-inset-top)) + 52px);z-index:3;background:rgba(0,0,0,.55)}
+.msk-row,.msk-alvo{display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.msk-row::-webkit-scrollbar,.msk-alvo::-webkit-scrollbar{display:none}
+.msk-row button,.msk-alvo button{flex:0 0 auto;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);color:#fff;border-radius:12px;font-size:12px;padding:6px 9px;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:64px;cursor:pointer}
+.msk-alvo button{flex-direction:row;min-width:0;border-radius:99px;padding:4px 10px}
+.msk-row button span{font-size:24px;line-height:1}
+.msk-row button.on,.msk-alvo button.on{background:#e91e63;border-color:#ff80ab}
+.live-masc{background:rgba(255,255,255,.15);border:0;color:#fff;border-radius:50%;width:36px;height:36px;font-size:18px;cursor:pointer}
+.msk-prev{position:fixed;inset:0;z-index:80;background:#000;display:flex;flex-direction:column;color:#fff}
+.msk-top{display:flex;align-items:center;justify-content:space-between;padding:max(12px,env(safe-area-inset-top)) 12px 8px}
+.msk-x{background:none;border:0;color:#fff;font-size:22px;cursor:pointer}
+.msk-vid{position:relative;flex:1;min-height:0}
+.msk-vid video{width:100%;height:100%;object-fit:cover;display:block}
+.msk-info{position:absolute;left:12px;right:12px;bottom:10px;text-align:center;font-size:14px;text-shadow:0 1px 3px #000}
+.msk-prev .msk-go{margin:6px 12px max(12px,env(safe-area-inset-bottom))}

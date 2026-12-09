@@ -348,6 +348,27 @@
     contarNotif(); if (!S.notifIv) S.notifIv = setInterval(function () { contarNotif(); conferirConvites(); }, 60000);   /* 1.7.7: avisos de @; 1.8: convites de live */
     ouvirConvites(); conferirConvites();
     iniciarAvisos();   /* 1.8.6 */
+    conferirLive();
+    if (!S.liveIv) {
+      S.liveIv = setInterval(function () { if (document.visibilityState !== 'hidden') conferirLive(); }, 30000);
+      document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') conferirLive(); });
+    }
+  }
+  /* 1.9.2: bolinha do botão "Live" do cabeçalho — VERDE (pulsando) quando existe live ativa que este perfil pode ver, vermelha quando não.
+     RPC fl_live_agora (security invoker = RLS de sempre: lives só para Premium/ADM, bloqueio nos 2 sentidos, banido/não aprovado fora;
+     a minha não conta; live "presa" não conta: o dono precisa ter sido visto nos últimos 150 s). A cada 30 s com o app na tela,
+     ao voltar para o app e ao abrir a tela Lives. */
+  function conferirLive() {
+    if (!S.me) return Promise.resolve(false);
+    var eu = S.me.id;
+    return sb.rpc('fl_live_agora').then(function (r) {
+      if (!S.me || S.me.id !== eu) return false;
+      var on = !r.error && r.data === true;
+      S.liveOn = on;
+      var b = U.$('#hl');
+      if (b) { b.classList.toggle('on', on); b.title = on ? 'Tem live ao vivo agora' : 'Lives (nenhuma ao vivo agora)'; b.setAttribute('aria-label', on ? 'Lives — tem live ao vivo agora' : 'Lives — nenhuma ao vivo agora'); }
+      return on;
+    }, function () { return S.liveOn; });
   }
   /* 1.6: "Online agora" / visto por último */
   function ping() {
@@ -414,7 +435,7 @@
     var prem = FL.isPremium(S.me);
     app('<header>' + (opts.voltar ? '<button id="hv" class="hv" type="button" aria-label="Voltar">‹</button>' : '') + '<h1>' + U.esc(titulo) + '</h1>' +
       (opts.semNotif || !S.me ? '' : '<button id="hn" class="hn" title="Avisos" aria-label="Avisos">🔔' + (S.notifN ? '<span class="bd">' + (S.notifN > 99 ? '99+' : S.notifN) + '</span>' : '') + '</button>') +
-      (opts.semLive ? '' : '<button id="hl" class="live-btn" title="Lives">🔴 Live</button>') +
+      (opts.semLive ? '' : '<button id="hl" class="live-btn' + (S.liveOn ? ' on' : '') + '" title="' + (S.liveOn ? 'Tem live ao vivo agora' : 'Lives (nenhuma ao vivo agora)') + '" aria-label="' + (S.liveOn ? 'Lives — tem live ao vivo agora' : 'Lives — nenhuma ao vivo agora') + '"><span class="ldot" aria-hidden="true"></span>Live</button>') +
       (opts.semPremium ? '' : '<button id="hp" class="' + (prem ? '' : 'ouro') + '">' + (prem ? '★' : '👑 Premium') + '</button>') + '</header>' +
       '<main id="mn">' + (S.me && S.me.status === 'pendente' && !opts.semAviso ? bannerPendente() : '') + corpo + '</main>' +
       (opts.semAbas ? '' : '<nav class="tabs">' + ABAS.map(function (a) { return '<button data-aba="' + a[0] + '" class="' + (S.tab === a[0] && !opts.voltar ? 'on' : '') + '"><b>' + a[1] + '</b>' + a[2] + (a[0] === 'conversas' && S.naoLidas ? '<span class="bd">' + S.naoLidas + '</span>' : '') + '</button>'; }).join('') + '</nav>'));
@@ -564,11 +585,19 @@
     g.mais();
     return g;
   }
-  /* visualizador da grade: foto grande, autor, legenda, curtidas e comentários; ‹ › / arrastar para a próxima; ✕ fecha */
+  /* visualizador da grade (aba Fotos do perfil).
+     1.9.2 (pedido do dono): abre IGUAL A UM POST DO FEED — o mesmo cartão (postCard + ligarPosts): foto inteira, botão de reagir
+     (❤️ / segurar = barra; número = Ver curtidas) e "💬 N comentários"; os comentários só abrem ao tocar nesse botão (embaixo, como no feed).
+     Tocar na foto = tela cheia do feed (FL.verFoto / FL.verMidias). ‹ › no topo, setas do teclado ou arrastar a mídia para os lados troca
+     de post; ✕ / Esc / Voltar do Android fecha. */
   function verFotoGrade(g, i) {
-    var v = document.createElement('div'); v.className = 'fv';
+    var v = document.createElement('div'); v.className = 'fv fv-feed';
     document.body.appendChild(v);
-    var tecla = function (e) { if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return; if (e.key === 'ArrowRight') ir(1); else if (e.key === 'ArrowLeft') ir(-1); else if (e.key === 'Escape') m.fechar(); };
+    var tecla = function (e) {
+      if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+      if (MODAIS[MODAIS.length - 1] !== m || document.querySelector('.visor')) return;   /* outra janela (menu, Curtidas, tela cheia) por cima */
+      if (e.key === 'ArrowRight') ir(1); else if (e.key === 'ArrowLeft') ir(-1); else if (e.key === 'Escape') m.fechar();
+    };
     var m = { el: v, fechar: function () { if (v.parentNode) v.parentNode.removeChild(v); document.removeEventListener('keydown', tecla); var k = MODAIS.indexOf(m); if (k >= 0) MODAIS.splice(k, 1); } };
     MODAIS.push(m);
     document.addEventListener('keydown', tecla);
@@ -579,31 +608,29 @@
       i = n; desenhar();
     }
     function desenhar() {
-      var p = g.itens[i], a = p.autor, nl = (p.fl_post_likes[0] || {}).count || 0, nc = (p.fl_comments[0] || {}).count || 0;
+      var p = g.itens[i], nl = (p.fl_post_likes[0] || {}).count || 0;
       rxSemear('post', p.id, nl);
-      v.innerHTML = '<div class="fv-top"><button class="fv-x" aria-label="Fechar">✕</button><div class="fv-au" data-fa="' + a.id + '">' + avatar(a, 'av mini') + '<div><b>' + U.esc(a.apelido) + FL.estrela(a) + '</b><span>' + FL.linhaTipo(a) + ' · ' + U.quando(p.created_at) + '</span></div></div><span class="fv-n">' + (i + 1) + (g.fim ? '/' + g.itens.length : '') + '</span></div>' +
-        '<div class="fv-img' + (FL.midiasDe(p).length > 1 ? ' tem-car' : '') + '">' + (FL.midiasDe(p).length > 1 ? carrosselPost(p, FL.midiasDe(p), 'fvc') : p.tipo === 'video' ? videoMarcado('<video data-video="' + U.esc(p.midia) + '" controls playsinline preload="metadata" class="fv-video"></video>', a.apelido, a.id) : '<img alt="" data-foto="' + U.esc(p.midia) + '">' + FL.espHtml(a.id)) + (i > 0 ? '<button class="fv-a fv-p" aria-label="Anterior">‹</button>' : '') + (i < g.itens.length - 1 || !g.fim ? '<button class="fv-a fv-s" aria-label="Próxima">›</button>' : '') + '</div>' +
-        '<div class="fv-info">' + (p.expira_em ? '<div class="tmp-tag">⏱ Temporária · some em ' + FL.resta(p.expira_em) + '</div>' : '') + (p.texto ? '<p class="ptx">' + mencoesHtml(p.texto, p.fl_mencoes) + '</p>' : '') +
-        '<div class="pacoes">' + rxBtnPost(p.id, 'data-fl') + '<button disabled>💬 <span id="fvnc">' + nc + '</span> comentário' + (nc === 1 ? '' : 's') + '</button></div>' +
-        '<div class="coms" id="fvc"></div></div>' + (v.dataset.espAv ? '' : FL.espAvisoHtml(a.id));
-      if (FL.espAtivo(a.id)) v.dataset.espAv = '1';
+      v.innerHTML = '<div class="fv-top"><button class="fv-x" aria-label="Fechar">✕</button><b class="fv-tt">Fotos</b>' +
+        '<button class="fv-a fv-p" aria-label="Anterior"' + (i > 0 ? '' : ' disabled') + '>‹</button><span class="fv-n">' + (i + 1) + (g.fim ? '/' + g.itens.length : '') + '</span>' +
+        '<button class="fv-a fv-s" aria-label="Próxima"' + (i < g.itens.length - 1 || !g.fim ? '' : ' disabled') + '>›</button></div>' +
+        '<div class="fv-corpo">' + postCard(p) + '</div>' + (v.dataset.espAv ? '' : FL.espAvisoHtml(p.autor.id));
+      if (FL.espAtivo(p.autor.id)) v.dataset.espAv = '1';
+      v.scrollTop = 0;
       FL.preencher(v);
-      ligarVerCarrossel(U.$('.fv-img', v), p);
+      ligarPosts(v, [p], null, function () { m.fechar(); if (g.obs) g.obs.disconnect(); gradeFotos(g.el, g.doCasal); });   /* apagou pelo ⋯: refaz a grade */
       U.$('.fv-x', v).onclick = m.fechar;
-      if (U.$('.fv-p', v)) U.$('.fv-p', v).onclick = function () { ir(-1); };
-      if (U.$('.fv-s', v)) U.$('.fv-s', v).onclick = function () { ir(1); };
-      U.$('[data-fa]', v).onclick = function () { m.fechar(); if (a.id === S.me.id) { S.pilha = []; abrirAba('perfil'); } else irPara(function () { verCasal(a.id); }); };
-      /* 1.9.0: reações (toque = ❤️ / tirar; segurar = barra) — tratado pelo controle global rx* */
+      U.$('.fv-p', v).onclick = function () { ir(-1); };
+      U.$('.fv-s', v).onclick = function () { ir(1); };
       if (!RXC.post[p.id] || !RXC.post[p.id].ok) { var pid0 = p.id; rxResumo([pid0]).then(function () { rxSync('post', pid0); }).catch(function () {}); }
-      abrirComentarios(U.$('#fvc', v), p, function (n) { var e = U.$('#fvnc', v); if (e) e.textContent = n; p.fl_comments = [{ count: n }]; });
-      /* arrastar para os lados */
-      var im = U.$('.fv-img', v), x0 = null, y0 = 0, cv = null, sl0 = 0;
+      /* arrastar a mídia para os lados = outro post (no carrossel, só depois do último/antes do 1º item) */
+      var im = U.$('.post .pmid, .post .car, .post .esp-box, .post .wm-v', v); if (!im) return;
+      var x0 = null, y0 = 0, cv = null, sl0 = 0;
       im.addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; cv = e.target.closest && e.target.closest('.car-v'); sl0 = cv ? cv.scrollLeft : 0; }, { passive: true });
       im.addEventListener('touchend', function (e) {
         if (x0 === null) return; var dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null;
         if (!(Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3)) return;
-        /* 1.8.5: dentro do carrossel o deslizar troca a foto do post; só passa para o próximo post quando já estava na última (ou na 1ª) */
         if (cv && (dx < 0 ? sl0 < cv.scrollWidth - cv.clientWidth - 4 : sl0 > 4)) return;
+        e.preventDefault();   /* não vira "toque" (não abre a tela cheia) */
         ir(dx < 0 ? 1 : -1);
       });
       var nx = g.itens[i + 1]; if (nx) FL.urls([nx.midia]);   /* pré-carrega a próxima */
@@ -611,6 +638,8 @@
     desenhar();
     return m;
   }
+  /* 1.9.2: fecha visualizadores/janelas abertos antes de abrir um perfil (no feed não há nenhum: não muda nada) */
+  function fecharModais() { for (var k = 0; k < 8 && MODAIS.length; k++) { var n0 = MODAIS.length; try { MODAIS[MODAIS.length - 1].fechar(); } catch (er) {} if (MODAIS.length === n0) MODAIS.pop(); } }
   /* lista de posts (feed geral ou de um casal) */
   /* modo: 'todos' (padrão, mais recentes) | 'seguindo' (só quem eu sigo) | 'paravoce' (RPC fl_feed_para_voce) | 'post:<id>' (1 postagem) */
   function carregarFeed(el, doCasal, lim, modo) {
@@ -1245,7 +1274,7 @@
   function ligarPosts(el, ps, curti, recarregar) {
     var por = function (id) { return ps.filter(function (x) { return x.id === id; })[0]; };
     U.$$('.post[data-p]', el).forEach(function (pc) { var p = por(pc.dataset.p); if (p) ligarVerCarrossel(pc, p); });
-    U.$$('[data-autor]', el).forEach(function (d) { d.onclick = function (e) { if (e.target.closest('[data-menu]')) return; var id = d.dataset.autor; if (id === S.me.id) { S.pilha = []; abrirAba('perfil'); } else irPara(function () { verCasal(id); }); }; });
+    U.$$('[data-autor]', el).forEach(function (d) { d.onclick = function (e) { if (e.target.closest('[data-menu]')) return; var id = d.dataset.autor; fecharModais(); if (id === S.me.id) { S.pilha = []; abrirAba('perfil'); } else irPara(function () { verCasal(id); }); }; });
     /* 1.9.0: curtir/reagir ([data-like]) = controle global de reações (rxAplicar) */
     U.$$('[data-com]', el).forEach(function (b) { b.onclick = function () { var box = U.$('#cm_' + b.dataset.com, el); if (box.innerHTML) box.innerHTML = ''; else abrirComentarios(box, por(b.dataset.com), function (n) { U.$('span', b).textContent = n; }); }; });
     U.$$('[data-menu]', el).forEach(function (b) {
@@ -1260,7 +1289,7 @@
           });
         };
         else {
-          U.$('#pm2', m.el).onclick = function () { m.fechar(); irPara(function () { verCasal(p.user_id); }); };
+          U.$('#pm2', m.el).onclick = function () { m.fechar(); fecharModais(); irPara(function () { verCasal(p.user_id); }); };
           U.$('#pm3', m.el).onclick = function () { m.fechar(); denunciar(p.autor, 'post', p.id); };
           U.$('#pm4', m.el).onclick = function () { m.fechar(); denunciar(p.autor, 'post', p.id, FL.MOTIVO_MENOR); };
         }
@@ -2149,14 +2178,16 @@
       U.$('#vp').onclick = function () { travado('live'); };
       return;
     }
+    conferirLive();
     sb.from('fl_lives').select('id,user_id,titulo,started_at,autor:fl_profiles!fl_lives_user_id_fkey(id,apelido,fotos,premium_until,status,visto_em)').eq('status', 'ao_vivo').order('started_at', { ascending: false }).limit(50).then(function (r) {
       var l = (r.data || []).filter(function (x) { return x.autor && x.user_id !== S.me.id; });
-      mn.innerHTML = '<div class="card"><button class="b" id="li" style="margin-top:0">🔴 Iniciar minha live</button><p class="mu sm">O vídeo vai direto do seu aparelho (sem servidor pago); a partir do 7º espectador quem assiste repassa para os próximos: até ' + (S.cfg.live_max || 6) + ' espectadores por live. Dá para chamar até ' + Live.MAX_CONVIDADOS + ' perfis online para entrar ao vivo junto (👥). Use Wi-Fi. Só conteúdo de vocês, todos 18+ e de acordo. Proibido menores e conteúdo de outras pessoas.</p></div>' +
+      mn.innerHTML = '<div class="card"><button class="b" id="li" style="margin-top:0">🔴 Iniciar minha live</button><button class="b b2" id="lm">🎭 Máscara (prévia)</button><p class="mu sm">O vídeo vai direto do seu aparelho (sem servidor pago); a partir do 7º espectador quem assiste repassa para os próximos: até ' + (S.cfg.live_max || 6) + ' espectadores por live. Dá para chamar até ' + Live.MAX_CONVIDADOS + ' perfis online para entrar ao vivo junto (👥). Use Wi-Fi. Só conteúdo de vocês, todos 18+ e de acordo. Proibido menores e conteúdo de outras pessoas.</p></div>' +
         '<h3 class="sec">Ao vivo agora</h3>' + (l.length ? l.map(function (x) {
           return '<div class="card conv" data-live="' + x.id + '">' + avatar(x.autor) + '<div class="t"><b>' + U.esc(x.autor.apelido) + FL.estrela(x.autor) + '</b><span>' + U.esc(x.titulo || 'Ao vivo') + ' · desde ' + U.hora(x.started_at) + '</span></div><span class="live-badge">● AO VIVO</span></div>';
         }).join('') : '<div class="vazio">Nenhuma live agora.</div>') + '<button class="b b2" id="lr">↻ Atualizar</button>';
       FL.preencher(mn);
       U.$('#lr').onclick = telaLives;
+      var lb = U.$('#lm'); if (lb) { if (!window.FLMascara) lb.remove(); else lb.onclick = function () { FLMascara.previa(function () { U.$('#li').onclick(); }); }; }   /* 1.9.3 */
       U.$('#li').onclick = function () {
         perguntar('Iniciar live', [{ id: 't', rotulo: 'Título (opcional)', ph: 'Ex.: Bate-papo de sábado' }], 'Começar').then(function (v) {
           if (!v) return; var t = (v.t || '').trim();
@@ -2443,7 +2474,7 @@
       sb.auth.updateUser({ password: v.a }).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); toast('Senha salva!'); iniciar(); });
     });
   }
-  window.FL_APP = { S: S, iniciar: iniciar };
+  window.FL_APP = { S: S, iniciar: iniciar, conferirLive: conferirLive };
   iniciar();
 })();
 /* APK: avisa o atualizador que esta versão do app abriu sem erro (senão ele volta para a versão instalada) */

@@ -49,8 +49,8 @@ var Live = (function () {
   function tela(o) {
     var el = document.createElement('div');
     el.className = 'live-tela papel-' + o.papel + (o.papel === 'viewer' && ssGet('fl-live-semcom') === '1' ? ' sem-com' : '');
-    var bts = o.papel === 'host' ? '<button class="live-conv" aria-label="Convidar para a live" title="Convidar">👥</button><button class="live-vira" aria-label="Virar câmera">🔄</button><button class="live-som" aria-label="Som" hidden>🔇</button>'
-      : o.papel === 'guest' ? '<button class="live-vira" aria-label="Virar câmera">🔄</button><button class="live-som" aria-label="Som">🔇</button><button class="live-sairp">🚪 Sair do palco</button>'
+    var bts = o.papel === 'host' ? '<button class="live-conv" aria-label="Convidar para a live" title="Convidar">👥</button><button class="live-masc" aria-label="Máscara" title="Máscara">🎭</button><button class="live-vira" aria-label="Virar câmera">🔄</button><button class="live-som" aria-label="Som" hidden>🔇</button>'
+      : o.papel === 'guest' ? '<button class="live-masc" aria-label="Máscara" title="Máscara">🎭</button><button class="live-vira" aria-label="Virar câmera">🔄</button><button class="live-som" aria-label="Som">🔇</button><button class="live-sairp">🚪 Sair do palco</button>'
         : '<button class="live-som" aria-label="Ativar som">🔇 Som</button>' + (o.semOcultar ? '' : '<button class="live-ocm" aria-label="Ocultar comentários" title="Ocultar/mostrar comentários">🙈</button>');
     el.innerHTML = '<div class="live-grade n1"></div>' + (o.esp && window.FL && FL.espHtml ? FL.espHtml(o.esp) : '') +
       '<div class="live-topo"><span class="live-badge">● AO VIVO</span><span class="live-n">👁 0</span><b class="live-tit"></b><button class="live-x" aria-label="' + (o.papel === 'host' ? 'Encerrar live' : 'Fechar') + '">✕</button></div>' +
@@ -101,7 +101,7 @@ var Live = (function () {
     var papel = o.papel, hostId = o.hostId, live = o.live, sou = function (p) { return papel === p; };
     var m = tela({ papel: papel, titulo: o.titulo, esp: o.esp, semOcultar: !!o.admin });
     var info = U.$('.live-info', m.el), grade = U.$('.live-grade', m.el);
-    var ch = null, fim = false, stream = null, frente = true, som = false;
+    var ch = null, fim = false, stream = null, frente = true, som = false, cruV = null, mproc = null, pan = null;   /* 1.9.3: cruV = câmera crua; mproc = máscara */
     var palco = [hostId], nomes = {}, sids = {}, convs = {}, nTotal = 0;
     nomes[hostId] = o.hostApelido || 'Live';
     var filhos = {};          /* pcs que EU sirvo (down): childId -> pc */
@@ -381,10 +381,10 @@ var Live = (function () {
       if (!sou('guest')) return;
       noPalco = false; papel = 'viewer'; clearInterval(tEntrar);
       if (upPc) { try { upPc.close(); } catch (e) {} upPc = null; }
-      FL.pararStream(stream); stream = null;
+      pararCam();
       var i = palco.indexOf(me.id); if (i >= 0) palco.splice(i, 1);
       m.el.classList.remove('papel-guest'); m.el.classList.add('papel-viewer');
-      var vb = U.$('.live-vira', m.el); if (vb) vb.remove();
+      var vb = U.$('.live-vira', m.el); if (vb) vb.remove(); var mk = U.$('.live-masc', m.el); if (mk) mk.remove(); if (pan) { pan.remove(); pan = null; }
       var sp = U.$('.live-sairp', m.el); if (sp) sp.remove();
       desenhar();
       if (motivo) toast(motivo);
@@ -467,7 +467,7 @@ var Live = (function () {
       vals(ups).forEach(function (pc) { try { pc.close(); } catch (e) {} });
       if (paiPc) try { paiPc.close(); } catch (e) {}
       if (upPc) try { upPc.close(); } catch (e) {}
-      FL.pararStream(stream); stream = null;
+      pararCam();
       var chV = ch; setTimeout(function () { if (chV && (!sb.getChannels || sb.getChannels().indexOf(chV) >= 0)) sb.removeChannel(chV); }, 500);   /* 1.8.6 */
       if (L.atual === m) L.atual = null;
       if (sou('host') && L.aoEncerrar) try { L.aoEncerrar(); } catch (e) {}
@@ -483,20 +483,53 @@ var Live = (function () {
     }
 
     /* ---- câmera (dono e convidado) ---- */
+    function pararCam() { if (mproc) { mproc.parar(); mproc = null; } if (cruV) cruV.stop(); cruV = null; FL.pararStream(stream); stream = null; }
+    function trocarFaixa(velha, nova) {   /* 1.9.3: troca a trilha nos envios (replaceTrack, sem renegociar) e dentro do MESMO stream (mantém o id do mapa do palco) */
+      var pcs = vals(filhos); if (upPc) pcs.push(upPc);
+      pcs.forEach(function (pc) { try { pc.getSenders().forEach(function (snd) { if (snd.track === velha) { var x = snd.replaceTrack(nova); if (x && x.catch) x.catch(function () {}); } }); } catch (e) {} });
+      if (stream && velha !== nova) { stream.removeTrack(velha); stream.addTrack(nova); }
+      var v = U.$('.lt[data-pub="' + me.id + '"] video', grade); if (v && stream) { v.srcObject = null; v.srcObject = stream; v.play().catch(function () {}); }
+    }
     function ligarCamera() {
       return FL.abrirCamera(frente, true).then(function (s) {
-        var antigo = stream; stream = s;
-        var troca = function (pc) { pc.getSenders().forEach(function (snd) { if (!snd.track || !antigo || antigo.getTracks().indexOf(snd.track) < 0) return; var nt = s.getTracks().filter(function (t) { return t.kind === snd.track.kind; })[0]; if (nt) snd.replaceTrack(nt); }); };
-        vals(filhos).forEach(troca); if (upPc) troca(upPc);
-        if (antigo) {
-          /* mantém o mesmo id de stream (mapa do palco): troca as faixas dentro do stream antigo */
-          antigo.getTracks().forEach(function (t) { antigo.removeTrack(t); t.stop(); });
-          s.getTracks().forEach(function (t) { antigo.addTrack(t); });
-          stream = antigo;
-        }
+        if (!stream) { stream = s; cruV = s.getVideoTracks()[0] || null; desenhar(); return window.FLMascara && FLMascara.ligada ? mascara(true) : null; }
+        s.getTracks().forEach(function (nt) {
+          var vel = stream.getTracks().filter(function (t) { return t.kind === nt.kind; })[0];
+          if (nt.kind === 'video') { var cv = cruV; cruV = nt; if (mproc) { mproc.fonte(nt); if (cv) cv.stop(); return; } }
+          if (vel) { trocarFaixa(vel, nt); vel.stop(); } else stream.addTrack(nt);
+        });
         desenhar();
       });
     }
+    /* 1.9.3: 🎭 máscara — liga/desliga/troca a qualquer momento sem reiniciar a live */
+    function mascara(on) {
+      if (!window.FLMascara || !stream || !cruV) return Promise.resolve();
+      if (!on) { if (mproc) { var p0 = mproc; mproc = null; trocarFaixa(p0.track, cruV); p0.parar(); } return Promise.resolve(); }
+      if (mproc) return Promise.resolve();
+      var info0 = info.textContent; info.textContent = 'Carregando máscara…';
+      var lento = function () { FLMascara.ligada = false; if (pan) pan.pinta(); mascara(false); toast('Seu aparelho ficou lento com a máscara. Seguimos com a câmera normal.'); };
+      return FLMascara.processar(cruV, { espelho: function () { return frente; }, lento: lento }).then(function (p) {
+        if (info.textContent === 'Carregando máscara…') info.textContent = info0;
+        if (fim || !stream || mproc || !FLMascara.ligada) return p.parar();
+        mproc = p; trocarFaixa(cruV, p.track);
+      }).catch(function () {
+        if (info.textContent === 'Carregando máscara…') info.textContent = info0;
+        FLMascara.ligada = false; if (pan) pan.pinta(); toast('Máscara indisponível neste aparelho. Seguimos com a câmera normal.');
+      });
+    }
+    var mb = U.$('.live-masc', m.el);
+    if (mb && !window.FLMascara) mb.remove();
+    else if (mb) mb.onclick = function () {
+      if (!pan) { pan = FLMascara.seletor(function (on) { mascara(on); }); pan.classList.add('msk-live'); m.el.appendChild(pan); return; }
+      pan.hidden = !pan.hidden;
+    };
+    m.mascara = {
+      ligar: mascara,
+      estado: function () {
+        var l = []; vals(filhos).concat(upPc ? [upPc] : []).forEach(function (pc) { pc.getSenders().forEach(function (x) { if (x.track && x.track.kind === 'video') l.push(mproc && x.track === mproc.track ? 'mascara' : x.track === cruV ? 'camera' : 'outro'); }); });
+        return { on: !!mproc, fps: mproc ? mproc.fps : 0, faces: mproc ? mproc.faces : 0, desenhos: mproc ? mproc.desenhos : 0, envio: l, streamVideo: stream && stream.getVideoTracks()[0] ? (mproc && stream.getVideoTracks()[0] === mproc.track ? 'mascara' : 'camera') : null };
+      }
+    };
     var vb = U.$('.live-vira', m.el);
     if (vb) vb.onclick = function () { frente = !frente; ligarCamera().catch(function (e) { toast(FL.erroCamera(e)); }); };
     ligarSom();
@@ -545,7 +578,7 @@ var Live = (function () {
       var tCam;   /* 1.8.6: o pedido de permissão do iPhone pode ficar parado: limite de 25 s */
       var cam = Promise.race([ligarCamera(), new Promise(function (_, rej) { tCam = setTimeout(function () { var e = new Error('tempo'); e.name = 'FLTempo'; rej(e); }, 25000); })]);
       return cam.then(function () {
-        clearTimeout(tCam); if (fim) return FL.pararStream(stream);
+        clearTimeout(tCam); if (fim) return pararCam();
         if (sou('guest')) noPalco = false;
         desenhar();
         if (sou('host') && !live) {
@@ -555,7 +588,7 @@ var Live = (function () {
         return conectar();
       }).catch(function (e) {
         clearTimeout(tCam); if (fim) return;
-        FL.pararStream(stream); stream = null;
+        pararCam();
         var msg = e && e.name === 'FLTempo' ? 'A câmera e o microfone não abriram. ' + (window.IOS || /iPhone|iPad/.test(navigator.userAgent) ? 'No iPhone: toque em "aA" na barra do Safari › Ajustes do Site › Câmera e Microfone = Permitir (ou Ajustes › Safari).' : 'Permita câmera e microfone para este site.')
           : e && e.name ? FL.erroCamera(e) : FL.erro(e);
         if (sou('guest')) falha(msg, function () { m.iniciar(); }, { txt: '👀 Só assistir', fn: function () { sb.rpc('fl_live_sair', { p_conv: o.conv }).then(function () {}, function () {}); deixarPalco(null); conectar(); } });
