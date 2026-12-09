@@ -83,7 +83,7 @@
   var INI = { timer: null, busy: false };
   var INI_BOX = [['casais', 'perfis', 'casais:todos'], ['pendentes', 'aguardando aprovação', 'casais:pendente'], ['premium', 'Premium ativos', 'casais:premium'], ['bloqueados', 'bloqueados', 'casais:bloqueado'],
     ['banidos', 'e-mails banidos', 'seguranca:banidos'], ['sem_cpf', 'sem CPF (pedido no próximo acesso)', 'casais:semcpf'], ['cpfs_banidos', 'CPFs banidos', 'seguranca:cpfs'],
-    ['pag_aguardando', 'pagamentos em aberto', 'pagamentos'], ['revisao', 'em revisão', 'conteudo:revisao'], ['denuncias_abertas', 'denúncias abertas', 'denuncias'], ['receita_mes', 'recebido no mês', '', 1], ['receita_total', 'recebido no total', '', 1],
+    ['pag_aguardando', 'pagamentos em aberto', 'pagamentos'], ['revisao', 'em revisão', 'conteudo:revisao'], ['denuncias_abertas', 'denúncias abertas', 'denuncias'], ['receita_mes', 'recebido no mês', '', 1], ['receita_total', 'recebido no total', '', 1], ['convite_premios', '🎁 ganhos por convite (R$ 0, fora do faturamento)', ''], ['cupom_pagos', '🏷️ pagos com cupom (valor real)', 'planos'],
     ['posts', 'postagens', 'conteudo:posts'], ['comentarios', 'comentários', 'conteudo:comentarios'], ['lives_agora', 'lives agora', 'conteudo:lives'], ['curtidas', 'curtidas', ''], ['seguidores', 'seguidas', ''], ['mensagens', 'mensagens', '']];
   function iniValor(s, b) { var v = s[b[0]]; return b[3] ? U.money(v || 0) : (v == null ? 0 : v); }
   function iniTexto(el, v) { if (el && el.textContent !== String(v)) el.textContent = v; }
@@ -144,9 +144,9 @@
           '<div class="plat2 unk" id="prUnk"' + (D.pr && D.pr.unk ? '' : ' hidden') + '><b data-pk="unk">' + (D.pr ? D.pr.unk : 0) + '</b><span>❔ plataforma<br>desconhecida</span></div></div>' +
           '<div class="mu sm pr-nota">Histórico: desde a 1.8 print e gravação são liberados e o app não registra mais.</div></div>' +
         '<div class="card larga filtro" data-go="seguranca:filtro" style="cursor:pointer"><b data-k="filtro_7d">' + (D.s.filtro_7d || 0) + '</b><span class="mu sm">registros do filtro (7 dias)</span></div>' +
-        '</div>' + cardSite() + cardComercial() + cardLinks();
+        '</div>' + '<div id="convAdm"></div>' + cardSite() + cardComercial() + cardLinks();
       iniBanners(mn, D);
-      ligarLinks(mn); ligarComercial(mn); ligarSite(mn);
+      ligarLinks(mn); ligarComercial(mn); ligarSite(mn); cardConvites(U.$('#convAdm', mn));
       U.$('#sitepend', mn).onclick = function () { if (!this.innerHTML) return; S.conteudo = 'site'; S.siteF = 'pend'; abrir('conteudo'); };
       U.$$('[data-go]', mn).forEach(function (d) {
         if (!d.dataset.go) return;
@@ -255,6 +255,70 @@
       if (f && navigator.canShare && navigator.canShare({ files: [f] })) return navigator.share({ files: [f], title: 'FireLove', text: MSG_DIV }).catch(function () {});
       baixar(); setTimeout(function () { aviso('O vídeo foi baixado. Agora vamos abrir o WhatsApp com a mensagem: anexe o vídeo baixado (📎 › Galeria/Arquivos).').then(function () { abrirUrl('https://wa.me/?text=' + encodeURIComponent(MSG_DIV)); }); }, 600);
     };
+  }
+
+  /* ================= 1.9.4: PROMOÇÃO DE CONVITES =================
+     Conta só convidado APROVADO (não banido, não mesma pessoa/CPF, não mesmo aparelho). Ciclo: cada meta cumprida = 1 prêmio e a
+     contagem recomeça. Prêmio fica em fl_convite_premios (R$ 0, origem convite): nunca entra em fl_payments/faturamento. */
+  var CV_ST = { contou: '✅ contou', aguardando: '⏳ aguardando aprovação', bloqueado: '⛔ não conta (bloqueado/banido)', aparelho: '📵 não conta (mesmo aparelho)' };
+  function cardConvites(box) {
+    if (!box) return;
+    sb.rpc('fl_adm_convites').then(function (r) {
+      if (r.error || !box.isConnected) return;
+      var D = r.data, c = D.cfg || {};
+      box.innerHTML = '<div class="card conv-adm" style="margin-top:12px"><b>🎁 Promoção de convites</b>' +
+        '<label style="display:flex;gap:6px;margin-top:8px;color:var(--tx)"><input type="checkbox" id="cvon"' + (c.on ? ' checked' : '') + '>Promoção ligada</label>' +
+        '<div class="row"><div><label>Convites para ganhar</label><input id="cvmeta" type="number" min="1" max="100" value="' + c.meta + '"></div><div><label>Meses de Premium</label><input id="cvmes" type="number" min="1" max="24" value="' + c.meses + '"></div></div>' +
+        '<div class="wrap" style="margin-top:8px"><button class="chip' + (c.auto ? ' on' : '') + '" data-cvm="1">⚡ Liberar automático</button><button class="chip' + (c.auto ? '' : ' on') + '" data-cvm="0">✋ Eu libero</button></div>' +
+        '<button class="s p" id="cvsv" style="margin-top:8px">Salvar promoção</button>' +
+        '<p class="mu sm">Conta só quando o convidado é aprovado. Cada meta cumprida dá um prêmio e a contagem recomeça. Prêmios saem com R$ 0 e não entram no faturamento. 🎁 Ganhos por convite: <b id="cvgan">' + D.ganhos + '</b></p>' +
+        (D.pendentes.length ? '<div class="banner w" style="margin-top:8px"><b>Aguardando você liberar</b>' + D.pendentes.map(function (p) {
+          return '<div class="between cv-it"><span>' + U.esc(p.apelido) + ' conseguiu ' + p.qtd + (p.qtd > 1 ? ' convites' : ' convite') + ' (' + p.meses + (p.meses > 1 ? ' meses' : ' mês') + ' de Premium)</span><span class="row" style="flex:0 0 auto"><button class="s p" data-cvl="' + p.id + '">Liberar</button><button class="s r" data-cvr="' + p.id + '">Recusar</button></span></div>';
+        }).join('') + '</div>' : '') +
+        '<div style="margin-top:8px"><b class="sm">Quem mais convidou</b>' + (D.top.length ? D.top.map(function (t, i) {
+          return '<details class="cv-it"><summary><b>' + (i + 1) + '. ' + U.esc(t.apelido) + '</b> · ' + t.validos + ' contaram de ' + t.total + (t.premios ? ' · 🎁 ' + t.premios + (t.premios > 1 ? ' prêmios' : ' prêmio') : '') + '</summary><div class="cv-sub">' +
+            t.convidados.map(function (x) { return '<span>@' + U.esc(x.apelido) + ' — ' + (CV_ST[x.st] || x.st) + '</span>'; }).join('') + '</div></details>';
+        }).join('') : '<div class="mu sm">Ninguém entrou por convite ainda.</div>') + '</div></div>';
+      var auto = !!c.auto;
+      U.$$('[data-cvm]', box).forEach(function (b) { b.onclick = function () { auto = b.dataset.cvm === '1'; U.$$('[data-cvm]', box).forEach(function (x) { x.classList.toggle('on', x === b); }); }; });
+      U.$('#cvsv', box).onclick = function () {
+        var m = parseInt(U.$('#cvmeta', box).value, 10), ms = parseInt(U.$('#cvmes', box).value, 10);
+        if (!(m >= 1 && m <= 100) || !(ms >= 1 && ms <= 24)) return aviso('Convites: 1 a 100. Meses: 1 a 24.');
+        sb.rpc('fl_adm_convite_cfg', { p_on: U.$('#cvon', box).checked, p_meta: m, p_meses: ms, p_auto: auto }).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); toast('Promoção salva.'); cardConvites(box); });
+      };
+      var decidir = function (id, lib) { sb.rpc('fl_adm_convite_decidir', { p_id: id, p_liberar: lib }).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); toast(lib ? 'Premium liberado e perfil avisado.' : 'Prêmio recusado.'); cardConvites(box); }); };
+      U.$$('[data-cvl]', box).forEach(function (b) { b.onclick = function () { decidir(b.dataset.cvl, true); }; });
+      U.$$('[data-cvr]', box).forEach(function (b) { b.onclick = function () { dlg('Recusar este prêmio? Os convites desta meta não contam de novo.', 'Recusar', true).then(function (ok) { if (ok) decidir(b.dataset.cvr, false); }); }; });
+    });
+  }
+
+  /* ================= 1.9.4: CUPONS DE DESCONTO (aba Planos) ================= */
+  function cardCupons(box) {
+    if (!box) return;
+    sb.rpc('fl_adm_cupons').then(function (r) {
+      if (r.error || !box.isConnected) return;
+      var l = r.data || [];
+      box.innerHTML = '<div class="card" style="margin-top:12px"><b>🏷️ Cupons</b>' +
+        '<div class="row" style="margin-top:8px"><div><label>Código</label><input id="cuc" placeholder="NATAL" style="text-transform:uppercase"></div><div style="flex:0 0 90px"><label>Tipo</label><select id="cut"><option value="pct">%</option><option value="valor">R$</option></select></div><div style="flex:0 0 100px"><label>Desconto</label><input id="cuv" inputmode="decimal" placeholder="10"></div></div>' +
+        '<div class="row"><div><label>Máx. usos (opcional)</label><input id="cum" type="number" min="1"></div><div><label>Válido até (opcional)</label><input id="cud" type="date"></div></div>' +
+        '<button class="s p" id="cuok" style="margin-top:8px">➕ Criar cupom</button>' +
+        (l.length ? l.map(function (c) {
+          return '<div class="between cv-it" data-cu="' + c.id + '"><div><b>' + U.esc(c.codigo) + '</b> · ' + (c.tipo === 'pct' ? Number(c.valor) + '%' : U.money(c.valor)) + (c.ativo ? '' : ' <span class="tag g">desligado</span>') +
+            '<div class="mu sm">' + c.usos + ' uso(s) pago(s)' + (c.max_usos ? ' de ' + c.max_usos : '') + (c.desconto_total > 0 ? ' · ' + U.money(c.desconto_total) + ' de desconto' : '') + (c.validade ? ' · até ' + c.validade.split('-').reverse().join('/') : '') + '</div></div>' +
+            '<span class="row" style="flex:0 0 auto"><button class="s" data-cua>' + (c.ativo ? 'Desligar' : 'Ligar') + '</button><button class="s r" data-cux>Apagar</button></span></div>';
+        }).join('') : '<p class="mu sm">Nenhum cupom ainda.</p>') + '<p class="mu sm">O preço nunca fica abaixo de R$ 0 (cupom de 100% libera o Premium na hora). Um cupom por compra. O faturamento conta o valor realmente pago.</p></div>';
+      U.$('#cuok', box).onclick = function () {
+        var d = { codigo: U.$('#cuc', box).value.trim().toUpperCase(), tipo: U.$('#cut', box).value, valor: precoBR(U.$('#cuv', box).value), max_usos: parseInt(U.$('#cum', box).value, 10) || null, validade: U.$('#cud', box).value || null, ativo: true };
+        if (!/^[A-Z0-9_-]{3,20}$/.test(d.codigo)) return aviso('Código: 3 a 20 letras/números, sem espaço.');
+        if (!(d.valor > 0) || (d.tipo === 'pct' && d.valor > 100)) return aviso('Desconto inválido (% até 100).');
+        sb.from('fl_cupons').insert(d).then(function (x) { if (x.error) return aviso(/duplicate|unique/i.test(x.error.message) ? 'Já existe um cupom com esse código.' : FL.erro(x.error)); toast('Cupom criado.'); cardCupons(box); });
+      };
+      U.$$('[data-cu]', box).forEach(function (el) {
+        var c = l.filter(function (x) { return x.id === el.dataset.cu; })[0];
+        U.$('[data-cua]', el).onclick = function () { sb.from('fl_cupons').update({ ativo: !c.ativo }).eq('id', c.id).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); cardCupons(box); }); };
+        U.$('[data-cux]', el).onclick = function () { dlg('Apagar o cupom ' + c.codigo + '? Pedidos antigos continuam com o cupom anotado.', 'Apagar', true).then(function (ok) { if (ok) sb.from('fl_cupons').delete().eq('id', c.id).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); cardCupons(box); }); }); };
+      });
+    });
   }
 
   /* ================= SITE DO FIRELOVE (Página pública) ================= */
@@ -925,7 +989,7 @@
         U.$('#lst').innerHTML = l.length ? '<div class="lista2">' + l.map(function (p) {
           var tg = { pendente: 'g', aguardando: 'w', pago: 'ok', cancelado: 'g', estornado: 'e' }[p.status];
           return '<div class="card"><div class="between"><b>' + U.esc(p.apelido || 'perfil excluído') + '</b><span class="tag ' + tg + '">' + NOMEPG[p.status] + '</span></div>' +
-            '<div>' + U.esc(p.plano_nome) + ' · <b>' + U.money(p.valor) + '</b> · ' + p.dias + ' dias</div><div class="mu sm">Pedido ' + U.esc(p.txid) + ' · PIX manual</div>' +
+            '<div>' + U.esc(p.plano_nome) + ' · <b>' + U.money(p.valor) + '</b> · ' + p.dias + ' dias</div><div class="mu sm">Pedido ' + U.esc(p.txid) + ' · ' + (p.metodo === 'cupom' ? 'cupom 100%' : 'PIX manual') + '</div>' + (p.cupom ? '<div class="mu sm">🏷️ Cupom ' + U.esc(p.cupom) + ': ' + U.money(p.valor_original) + ' − ' + U.money(p.desconto) + ' = <b>' + U.money(p.valor) + '</b> (valor real)</div>' : '') +
             '<div class="mu sm">Criado ' + U.dataHora(p.created_at) + (p.informado_em ? ' · avisou pagamento ' + U.dataHora(p.informado_em) : '') + (p.comprovante_em ? ' · 📎 comprovante ' + U.dataHora(p.comprovante_em) : '') + (p.pago_em ? ' · pago ' + U.dataHora(p.pago_em) : '') + '</div>' + (p.obs ? '<div class="mu sm">' + U.esc(p.obs) + '</div>' : '') +
             '<div class="wrap" style="margin-top:8px">' + (p.status === 'pendente' || p.status === 'aguardando' ? '<button class="s p" data-ok="' + p.id + '">✓ Confirmar pagamento</button><button class="s" data-cn="' + p.id + '">Cancelar</button>' : '') +
             (p.status === 'pago' ? '<button class="s r" data-es="' + p.id + '">Estornar</button>' : '') +
@@ -1093,7 +1157,8 @@
       mn.innerHTML = '<div class="banner i">Os perfis veem só os planos ativos. Alterar preço não muda pedidos já gerados. Os valores salvos aqui são os que vão no 🎬 comercial.</div>' + l.map(function (p) {
         return '<div class="card" data-p="' + U.esc(p.id) + '"><div class="row"><div><label>Nome</label><input class="pn" value="' + U.esc(p.nome) + '"></div><div style="flex:0 0 90px"><label>Dias</label><input class="pd" type="number" value="' + p.dias + '"></div><div style="flex:0 0 110px"><label>Preço R$</label><input class="pp" inputmode="decimal" value="' + Number(p.preco).toFixed(2).replace('.', ',') + '"></div></div>' +
           '<div class="between" style="margin-top:10px"><label style="display:flex;margin:0;color:var(--tx)"><input type="checkbox" class="pa"' + (p.ativo ? ' checked' : '') + '>Ativo</label><div class="row" style="flex:0 0 auto"><button class="s r" data-del>Excluir</button><button class="s p" data-sv>Salvar</button></div></div></div>';
-      }).join('') + '<button class="b b2" id="pnv">➕ Novo plano</button>';
+      }).join('') + '<button class="b b2" id="pnv">➕ Novo plano</button><div id="cupAdm"></div>';
+      cardCupons(U.$('#cupAdm', mn));
       U.$$('[data-p]', mn).forEach(function (el) {
         var id = el.dataset.p;
         U.$('[data-sv]', el).onclick = function () {

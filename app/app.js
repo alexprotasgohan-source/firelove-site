@@ -6,6 +6,15 @@
   var root = document.createElement('div'); root.id = 'root'; document.body.appendChild(root);
   var app = function (h) { root.innerHTML = h; };
   var LOGO = '<img src="icon-192.png" alt="" class="logo-img">';
+  /* 1.9.4: link de convite (?convite=CODIGO) — guardado no aparelho até a conta nova existir (sobrevive ao cadastro/aprovação) */
+  try { var mcv = /[?&]convite=([A-Za-z]{7})\b/.exec(location.search); if (mcv) SafeLS.setItem('fl-convite', mcv[1].toUpperCase()); } catch (e) {}
+  function registrarConvite() {
+    try {
+      var uids = JSON.parse(SafeLS.getItem('fl-uids') || '[]'); if (uids.indexOf(S.me.id) < 0) { uids.push(S.me.id); SafeLS.setItem('fl-uids', JSON.stringify(uids.slice(-20))); }
+      var c = SafeLS.getItem('fl-convite'); if (!c) return;
+      sb.rpc('fl_convite_registrar', { p_codigo: c, p_aparelho: uids.filter(function (u) { return u !== S.me.id; }) }).then(function (r) { if (!r.error) SafeLS.removeItem('fl-convite'); });
+    } catch (e) {}
+  }
 
   function termosHTML() {
     return '<div class="termos">' +
@@ -342,6 +351,7 @@
     window.voltarTela = voltarApp;   /* 1.7: login/CPF/tipo trocavam o voltar; religa sempre ao entrar */
     sb.rpc('fl_limpar').then(function () {}, function () {});   /* 1.7: limpa temporários vencidos (o cron também faz a cada 5 min) */
     ouvirMensagens();
+    registrarConvite();   /* 1.9.4 */
     abrirAba(S.tab || 'feed');
     suporteAoAbrir();
     ping();
@@ -1047,13 +1057,15 @@
       case 'mencao_com': return (de || 'Alguém') + ' marcou vocês num comentário';
       case 'seguidor': return de ? de + ' começou a seguir vocês' : 'Um perfil começou a seguir vocês 🔒';
       case 'curtida_perfil': return de ? de + ' curtiu vocês' : 'Um perfil curtiu vocês 🔒';
+      case 'premio': return '🎁 Vocês ganharam ' + mesesTxt(q) + ' de Premium pelos convites!';   /* 1.9.4 */
     }
     return (de || 'FireLove') + ': novo aviso';
   }
   /* 1.9.0: reação no aviso — emoji nativo = o emoji; figurinha = o nome ("reagiu com Pau duro"); amei = "curtiu" (texto de sempre) */
+  function mesesTxt(n) { return ['meses', 'um mês', 'dois meses', 'três meses', 'quatro meses', 'cinco meses', 'seis meses', 'sete meses', 'oito meses', 'nove meses', 'dez meses', 'onze meses', 'doze meses'][n] || 'meses'; }
   function rxAv(n) { var k = n && n.reacao; if (!k || k === 'amei' || (n.tipo !== 'curtida' && n.tipo !== 'curtida_com')) return ''; var r = FL.rx(k); return r.img ? r.l : r.e; }
   function iconeAvisoHtml(n) { return n.reacao && (n.tipo === 'curtida' || n.tipo === 'curtida_com') ? FL.rxIcone(n.reacao, 'mini') : iconeAviso(n.tipo); }
-  function iconeAviso(t) { return { mensagem: '💬', curtida: '❤️', curtida_com: '👍', comentario: '💭', resposta: '↩️', mencao: '@', mencao_com: '@', seguidor: '👥', curtida_perfil: '💘' }[t] || '🔔'; }
+  function iconeAviso(t) { return { mensagem: '💬', curtida: '❤️', curtida_com: '👍', comentario: '💭', resposta: '↩️', mencao: '@', mencao_com: '@', seguidor: '👥', curtida_perfil: '💘', premio: '🎁' }[t] || '🔔'; }
   function contarNotif() {
     if (!S.me) return Promise.resolve(0);
     return sb.from('fl_notificacoes').select('id', { count: 'exact', head: true }).eq('user_id', S.me.id).is('lida_em', null).then(function (r) {
@@ -1073,6 +1085,7 @@
   function irAviso(n) {
     if (!n.lida_em) { n.lida_em = new Date().toISOString(); sb.rpc('fl_notif_lidas', { p_ids: [n.id] }).then(function () { contarNotif(); }); }
     var de = !n.anonimo && n.de && n.de.id;
+    if (n.tipo === 'premio') { carregarMe().then(function () { S.pilha = []; abrirAba('perfil'); }); return; }
     if (n.tipo === 'mensagem') { if (de && FL.isPremium(S.me)) irPara(function () { abrirChat(de); }); else { S.pilha = []; abrirAba('conversas'); } return; }
     if (n.tipo === 'seguidor') { if (de) irPara(function () { verCasal(de); }); else irPara(function () { listaSeguir('seguidores'); }); return; }
     if (n.tipo === 'curtida_perfil') { if (de) irPara(function () { verCasal(de); }); else { S.pilha = []; abrirAba('curtidas'); } return; }
@@ -2209,7 +2222,7 @@
       bioHTML(c) +
       '<div class="row" style="margin-top:12px"><button class="s" id="pe">✏️ Editar perfil</button><button class="s p" id="pn">➕ Postar</button></div>' +
       '<div class="row" style="margin-top:8px"><button class="s" id="psg">👥 Seguidores</button><button class="s" id="psq">➡️ Seguindo</button></div></div>' +
-      '<div id="mp"></div>' +
+      '<div id="mp"></div><div id="convbox"></div>' +
       '<div class="card"><h3>Ajustes</h3>' +
       '<button class="b bo" id="a1">👑 ' + (prem ? 'Renovar Premium' : 'Planos Premium') + '</button>' +
       '<button class="b b2" id="a2">🧾 Meus pagamentos</button><button class="b b2" id="a3">🚫 Perfis bloqueados</button><button class="b b2" id="a4">📄 Termos de uso e privacidade</button><button class="b b2" id="a8">🔥 FireLove Suporte' + (S.supNaoLidas ? ' <span class="nlida">' + S.supNaoLidas + '</span>' : '') + '</button>' +
@@ -2219,6 +2232,7 @@
     ligarBio(mn);
     Promise.all([sb.rpc('fl_follow_info', { p_user: c.id }), sb.rpc('fl_ver_perfil', { p_user: c.id })]).then(function (rs) { var e = U.$('#fi'); if (e) e.innerHTML = perfilTopo(c, rs[0].data || {}, rs[1].data != null ? rs[1].data : c.visualizacoes); });
     abasPerfil(U.$('#mp'), c.id, 'meuAba');
+    cardConvite(U.$('#convbox'));
     U.$('#pe').onclick = function () { irPara(editarPerfil); };
     U.$('#pn').onclick = novaPostagem;
     U.$('#psg').onclick = function () { irPara(function () { listaSeguir('seguidores'); }); };   /* 1.8.2: Free vê os mútuos */
@@ -2313,6 +2327,29 @@
   }
 
   /* ================= PREMIUM / PIX ================= */
+  /* 1.9.4: CONVIDE AMIGOS — link pessoal + progresso da promoção (conta só depois que o convidado é aprovado) */
+  function cardConvite(box) {
+    if (!box) return;
+    sb.rpc('fl_meu_convite').then(function (r) {
+      if (r.error || !r.data || !box.isConnected) return;
+      var d = r.data, url = (FL_CFG.appUrl || location.href.split('?')[0].split('#')[0]) + '?convite=' + d.codigo;
+      var msg = 'Vem pro FireLove 🔥 a rede social liberal para casais e solteiros +18. Crie sua conta pelo meu convite: ' + url;
+      var pct = d.ativo ? Math.round(100 * d.progresso / d.meta) : 0;
+      box.innerHTML = '<div class="card conv-card"><h3>🎁 Convide amigos</h3>' +
+        (d.ativo ? '<p style="margin:4px 0">Convide e ganhe <b>' + mesesTxt(d.meses) + ' de Premium</b> a cada <b>' + d.meta + ' convites</b> aprovados.</p>' +
+          '<div class="conv-prog"><i style="width:' + pct + '%"></i></div><p class="mu sm" id="convpg" style="margin:4px 0 0"><b>' + d.progresso + ' de ' + d.meta + ' convites</b>' +
+          (d.aguardando ? ' · ' + d.aguardando + ' aguardando aprovação' : '') + (d.pendente ? ' · prêmio em análise' : '') + (d.ganhos ? ' · 🎁 já ganharam ' + d.ganhos + 'x' : '') + '</p>'
+          : '<p class="mu sm" style="margin:4px 0">Chame amigos para o FireLove com o seu link pessoal.</p>') +
+        '<div class="cc-txt" id="convurl" style="margin-top:8px">' + U.esc(url) + '</div>' +
+        '<div class="row" style="margin-top:8px"><button class="s" id="convcp">📋 Copiar</button><button class="s p" id="convsh">💬 Compartilhar</button></div>' +
+        '<p class="mu sm" style="margin:6px 0 0">O convite conta quando a conta nova é aprovada. Contas falsas, banidas ou da mesma pessoa não contam.</p></div>';
+      U.$('#convcp', box).onclick = function () { copiar(url, 'Link do convite copiado!'); };
+      U.$('#convsh', box).onclick = function () {
+        if (navigator.share && !NATIVE) return navigator.share({ title: 'FireLove', text: msg }).catch(function () {});
+        abrirLink('https://wa.me/?text=' + encodeURIComponent(msg));
+      };
+    });
+  }
   function telaPremium(motivo) {
     S.pilha.push(S.atual); S.atual = function () { telaPremium(motivo); };
     var prem = FL.isPremium(S.me);
@@ -2327,30 +2364,55 @@
           var mes = p.preco / (p.dias / 30), eco = p.dias > 31 && pl[0] ? Math.round((1 - mes / (pl[0].preco / (pl[0].dias / 30))) * 100) : 0;
           return '<div class="plano' + (p.dias >= 360 ? ' dest' : '') + '" data-pl="' + U.esc(p.id) + '"><div><b>' + U.esc(p.nome) + '</b><br><span class="mu sm">' + p.dias + ' dias' + (eco > 0 ? ' · economize ' + eco + '%' : '') + '</span></div><div class="p">' + U.money(p.preco) + (p.dias > 31 ? '<small>' + U.money(mes) + '/mês</small>' : '') + '</div></div>';
         }).join('') : '<div class="vazio">Nenhum plano disponível agora.</div>') +
+        (pl.length ? '<div class="card cupom-card"><b>🏷️ Cupom de desconto</b><div class="row" style="margin-top:6px"><input id="cupin" data-num autocomplete="off" autocapitalize="characters" placeholder="Digite o cupom" style="flex:1;text-transform:uppercase"><button class="s p" id="cupok">Aplicar</button></div><p class="mu sm" id="cupmsg" style="margin:6px 0 0"></p></div>' : '') +
         '<p class="mu sm" style="text-align:center">Pagamento por PIX. Sem renovação automática.</p>';
-      U.$$('[data-pl]', mn).forEach(function (d) { d.onclick = function () { pagar(pl.filter(function (p) { return p.id === d.dataset.pl; })[0]); }; });
+      var cupom = null;   /* 1.9.4: um cupom por compra; o servidor recalcula o preço ao gerar o PIX */
+      var precos = function (res) {
+        U.$$('[data-pl]', mn).forEach(function (d) {
+          var p = pl.filter(function (x) { return x.id === d.dataset.pl; })[0], k = res && res[p.id], el = U.$('.p', d);
+          var base = U.money(p.preco) + (p.dias > 31 ? '<small>' + U.money(p.preco / (p.dias / 30)) + '/mês</small>' : '');
+          el.innerHTML = k && k.ok ? '<s class="mu sm">' + U.money(k.original) + '</s><br>' + U.money(k.valor) + '<small>cupom ' + U.esc(k.codigo) + '</small>' : base;
+        });
+      };
+      if (U.$('#cupok', mn)) U.$('#cupok', mn).onclick = function () {
+        var c = (U.$('#cupin', mn).value || '').trim().toUpperCase(), msgEl = U.$('#cupmsg', mn);
+        if (!c) { cupom = null; precos(null); msgEl.textContent = ''; return; }
+        msgEl.textContent = 'Conferindo...';
+        Promise.all(pl.map(function (p) { return sb.rpc('fl_cupom_validar', { p_codigo: c, p_plan: p.id }); })).then(function (rs) {
+          var res = {}, ok = false, msg = '';
+          rs.forEach(function (r, i) { var k = r.data || {}; res[pl[i].id] = k; if (k.ok) ok = true; else msg = k.msg || (r.error && FL.erro(r.error)) || 'Cupom inválido.'; });
+          if (!ok) { cupom = null; precos(null); msgEl.innerHTML = '<span style="color:var(--er,#e55)">❌ ' + U.esc(msg) + '</span>'; return; }
+          cupom = c; precos(res);
+          var k0 = res[pl[0].id];
+          msgEl.innerHTML = '✅ Cupom <b>' + U.esc(c) + '</b> aplicado: ' + (k0.tipo === 'pct' ? k0.off + '% de desconto' : U.money(k0.off) + ' de desconto') + '. Escolha o plano.';
+        });
+      };
+      U.$$('[data-pl]', mn).forEach(function (d) { d.onclick = function () { pagar(pl.filter(function (p) { return p.id === d.dataset.pl; })[0], cupom); }; });
     });
   }
-  function pagar(plano) {
+  function pagar(plano, cupom) {
     if (S.me.status === 'pendente') aviso('Vocês podem pagar agora, mas o Premium só funciona depois que o perfil for aprovado.');
     carregando(true, 'Gerando o PIX...');
     sb.from('fl_settings').select('*').eq('id', 1).single().then(function (rs) {
       var cfg = rs.data || {};
       var pc = { tipo: cfg.pix_tipo, chave: cfg.pix_chave, nome: cfg.pix_nome, cidade: cfg.pix_cidade };
       if (!Pix.ok(pc)) { carregando(false); return aviso('O pagamento ainda não está disponível. Tente mais tarde.'); }
-      return sb.rpc('fl_create_order', { p_plan: plano.id, p_metodo: 'pix_manual' }).then(function (r) {
+      var args = { p_plan: plano.id, p_metodo: 'pix_manual' }; if (cupom) args.p_cupom = cupom;
+      return sb.rpc('fl_create_order', args).then(function (r) {
         if (r.error) throw r.error;
-        var o = r.data, cc = Pix.copiaECola(pc, Number(o.valor), o.txid);
+        var o = r.data;
+        if (o.status === 'pago') { carregando(false); return carregarMe().then(function () { aviso('Cupom de 100% aplicado! O Premium está ativo até ' + U.data(S.me.premium_until) + '. Aproveitem! 🔥', '👑 Premium liberado'); S.pilha = []; abrirAba('perfil'); }); }
+        var cc = Pix.copiaECola(pc, Number(o.valor), o.txid);
         sb.rpc('fl_save_copia_cola', { p_id: o.id, p_cc: cc }).then(function () {});
         carregando(false);
-        telaPix({ id: o.id, valor: o.valor, plano_nome: o.plano_nome, txid: o.txid, copia_cola: cc, recebedor: pc.nome, status: 'pendente' });
+        telaPix({ id: o.id, valor: o.valor, plano_nome: o.plano_nome, txid: o.txid, copia_cola: cc, recebedor: pc.nome, status: 'pendente', cupom: o.cupom, desconto: o.desconto, original: o.original });
       });
     }).catch(function (e) { carregando(false); aviso(FL.erro(e)); });
   }
   function qrImg(txt) { try { var q = qrcode(0, 'M'); q.addData(txt); q.make(); return q.createDataURL(6, 2); } catch (e) { return ''; } }
   function telaPix(o) {
     var src = qrImg(o.copia_cola), tm;
-    var m = modal('<p style="margin:0">Plano <b>' + U.esc(o.plano_nome) + '</b> · <b>' + U.money(o.valor) + '</b></p>' + (o.recebedor ? '<p class="mu sm" style="margin:4px 0 0">Recebedor: ' + U.esc(o.recebedor) + '</p>' : '') +
+    var m = modal('<p style="margin:0">Plano <b>' + U.esc(o.plano_nome) + '</b> · <b>' + U.money(o.valor) + '</b></p>' + (o.cupom ? '<p class="mu sm" style="margin:2px 0 0">🏷️ Cupom ' + U.esc(o.cupom) + ': <s>' + U.money(o.original) + '</s> − ' + U.money(o.desconto) + '</p>' : '') + (o.recebedor ? '<p class="mu sm" style="margin:4px 0 0">Recebedor: ' + U.esc(o.recebedor) + '</p>' : '') +
       '<div class="qr">' + (src ? '<img src="' + src + '" alt="QR Code PIX">' : '') + '</div>' +
       '<p class="mu sm" style="margin:0 0 6px">Abra o app do seu banco → PIX → <b>Pix Copia e Cola</b> (ou leia o QR Code):</p><div class="cc-txt">' + U.esc(o.copia_cola) + '</div>' +
       '<button class="b" id="pcp">📋 Copiar código PIX</button>' +
@@ -2382,7 +2444,7 @@
      conteúdo de usuário). Celular: share sheet com a imagem (Web Share API) / no APK direto para o WhatsApp;
      sem suporte: abre https://wa.me/<número>?text=<mensagem> e o casal anexa a imagem na conversa. */
   function msgComprovante(o) {
-    return 'Olá! Segue o comprovante do PIX do FireLove.\nPerfil: ' + (S.me && S.me.apelido || '') + '\nPlano: ' + o.plano_nome + '\nValor: ' + U.money(o.valor) + '\nPedido: ' + o.txid;
+    return 'Olá! Segue o comprovante do PIX do FireLove.\nPerfil: ' + (S.me && S.me.apelido || '') + '\nPlano: ' + o.plano_nome + '\nValor: ' + U.money(o.valor) + (o.cupom ? '\nCupom: ' + o.cupom : '') + '\nPedido: ' + o.txid;
   }
   function linkWhats(num, o) { return 'https://wa.me/' + num + '?text=' + encodeURIComponent(msgComprovante(o)); }
   function abrirLink(url) {
