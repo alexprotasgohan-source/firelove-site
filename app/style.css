@@ -688,11 +688,15 @@ img.rx-ic{object-fit:contain;-webkit-user-drag:none;pointer-events:none}
 .rx-bar::-webkit-scrollbar{display:none}
 .rx-bar.saindo{opacity:0;transform:scale(.9);transition:all .12s}
 @keyframes rxBarIn{from{opacity:0;transform:translateY(8px) scale(.92)}to{opacity:1;transform:none}}
-.rx-i{position:relative;flex:0 0 auto;border:0;background:none;padding:0;margin:0;cursor:pointer;width:clamp(27px,calc((100vw - 46px) / 10),40px);height:clamp(27px,calc((100vw - 46px) / 10),40px);display:flex;align-items:center;justify-content:center;transition:transform .14s cubic-bezier(.3,1.5,.5,1);transform-origin:50% 90%;animation:rxItemIn .28s cubic-bezier(.3,1.6,.5,1) backwards}
-.rx-i .rx-ic{font-size:clamp(23px,calc((100vw - 46px) / 10 - 4px),34px);width:1.1em;height:1.1em}
+.rx-i{position:relative;flex:0 0 auto;border:0;background:none;padding:0;margin:0;cursor:pointer;width:clamp(27px,calc((100vw - 54px) / 9),40px);height:clamp(27px,calc((100vw - 54px) / 9),40px);display:flex;align-items:center;justify-content:center;transition:transform .14s cubic-bezier(.3,1.5,.5,1);transform-origin:50% 90%;animation:rxItemIn .28s cubic-bezier(.3,1.6,.5,1) backwards}
+.rx-i .rx-ic{font-size:clamp(23px,calc((100vw - 54px) / 9 - 4px),34px);width:1.1em;height:1.1em}
 @keyframes rxItemIn{from{transform:scale(0) translateY(10px)}to{transform:none}}
 .rx-i em{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);margin-bottom:6px;background:rgba(0,0,0,.78);color:#fff;font-style:normal;font-size:11px;font-weight:600;white-space:nowrap;padding:3px 7px;border-radius:10px;opacity:0;pointer-events:none;transition:opacity .1s}
 .rx-bar{overflow:visible}
+/* 1.9.1: 18 reações = 2 linhas de 9 (emojis + corpo | sexo/oral + 💦); cabe em 320 px */
+.rx-bar{display:grid;grid-template-columns:repeat(9,auto);gap:4px 2px;border-radius:24px;align-items:end}
+.rx-i:nth-child(9n+1) em,.rx-i:nth-child(9n+2) em{left:0;transform:none}
+.rx-i:nth-child(9n) em,.rx-i:nth-child(9n+8) em{left:auto;right:0;transform:none}
 .rx-i.sel,.rx-i:focus-visible{transform:scale(1.45) translateY(-4px);z-index:2}
 .rx-i.sel em,.rx-i:focus-visible em{opacity:1}
 @media (hover:hover){.rx-i:hover{transform:scale(1.45) translateY(-4px);z-index:2}.rx-i:hover em{opacity:1}}

@@ -165,10 +165,17 @@ var FL = (function () {
   /* 1.8.8: na tela cheia de uma POSTAGEM, botão "❤️ N · Ver curtidas" (o número vem do contador da tela de baixo, sempre atual).
      O toque é tratado no app (clique em .lkn[data-qc] abre a lista de quem curtiu). */
   /* 1.9.0: REAÇÕES (estilo Facebook). Chave curta no banco (fl_post_likes.reacao / fl_comment_likes.reacao); nunca o emoji.
-     Figurinhas próprias em SVG (react-*.svg, desenho do FireLove) para pênis, vagina, peitos e bunda. */
+     Figurinhas próprias em SVG (react-*.svg, desenho do FireLove) para pênis, vagina, peitos e bunda (1.9.1: + 8 de sexo/oral). */
   D.REACOES = [{ k: 'amei', e: '❤️', l: 'Amei' }, { k: 'fogo', e: '🔥', l: 'Que fogo' }, { k: 'diabinho', e: '😈', l: 'Safadinho' }, { k: 'lingua', e: '👅', l: 'Delícia' },
     { k: 'lua', e: '🌚', l: 'Hmm' }, { k: 'penis', img: 'react-penis.svg', l: 'Pau duro' }, { k: 'vagina', img: 'react-vagina.svg', l: 'Perereca' },
-    { k: 'peitos', img: 'react-peitos.svg', l: 'Peitos' }, { k: 'bunda', img: 'react-bunda.svg', l: 'Bunda' }, { k: 'molhado', e: '💦', l: 'Molhadinho' }];
+    { k: 'peitos', img: 'react-peitos.svg', l: 'Peitos' }, { k: 'bunda', img: 'react-bunda.svg', l: 'Bunda' },
+    /* 1.9.1: 2ª linha da barra — figurinhas de sexo para todos os tipos de casal (hétero, gay, lésbica) + oral; 💦 fecha a linha */
+    { k: 'transa', img: 'react-transa.svg', l: 'Metendo', f: 2 }, { k: 'anal', img: 'react-anal.svg', l: 'Por trás', f: 2 },
+    { k: 'gay', img: 'react-gay.svg', l: 'Pau com pau', f: 2 }, { k: 'lesbica', img: 'react-lesbica.svg', l: 'Tesourinha', f: 2 },
+    { k: 'oral_ela', img: 'react-oral-ela.svg', l: 'Boquete', f: 2 }, { k: 'oral_gay', img: 'react-oral-gay.svg', l: 'Boquete gay', f: 2 },
+    { k: 'oral_ele', img: 'react-oral-ele.svg', l: 'Chupando ela', f: 2 }, { k: 'oral_les', img: 'react-oral-les.svg', l: 'Lambendo ela', f: 2 },
+    { k: 'molhado', e: '💦', l: 'Molhadinho', f: 2 }];
+  /* chave desconhecida (versão mais nova do app gravou uma reação que esta ainda não conhece) = mostra como ❤️ (D.rx cai no 1º) */
   D.rx = function (k) { for (var i = 0; i < D.REACOES.length; i++) if (D.REACOES[i].k === k) return D.REACOES[i]; return D.REACOES[0]; };
   D.rxIcone = function (k, cls) {
     var r = D.rx(k);

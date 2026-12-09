@@ -792,8 +792,8 @@
     rxFechar(); clearTimeout(RX_HOV); clearTimeout(RX_SAI);
     var kind = btn.dataset.rxPost ? 'post' : 'com', id = btn.dataset.rxPost || btn.dataset.rxCom, e = rxEst(kind, id);
     var bar = document.createElement('div'); bar.className = 'rx-bar'; bar.setAttribute('role', 'menu'); bar.setAttribute('aria-label', 'Reações');
-    bar.innerHTML = FL.REACOES.map(function (r, i) {
-      return '<button type="button" class="rx-i' + (e.m === r.k ? ' atual' : '') + '" data-k="' + r.k + '" role="menuitem" aria-label="' + r.l + '" style="animation-delay:' + (i * 22) + 'ms">' + FL.rxIcone(r.k) + '<em>' + r.l + '</em></button>';
+    bar.innerHTML = FL.REACOES.map(function (r, i) {   /* 1.9.1: 18 reações em 2 linhas (grade de 9; r.f = 2 = 2ª linha) */
+      return '<button type="button" class="rx-i' + (r.f === 2 ? ' rx-l2' : '') + (e.m === r.k ? ' atual' : '') + '" data-k="' + r.k + '" role="menuitem" aria-label="' + r.l + '" style="animation-delay:' + (i * 14) + 'ms">' + FL.rxIcone(r.k) + '<em>' + r.l + '</em></button>';
     }).join('');
     document.body.appendChild(bar);
     var rb = btn.getBoundingClientRect(), bw = bar.offsetWidth, bh = bar.offsetHeight, vw = document.documentElement.clientWidth, vh = window.innerHeight;
@@ -805,7 +805,15 @@
   }
   function rxMarcar(x, y) {
     var o = RXB; if (!o) return; var br = o.bar.getBoundingClientRect(), k = null;
-    if (y > br.top - 80 && y < br.bottom + 8) U.$$('.rx-i', o.bar).forEach(function (b) { var r = b.getBoundingClientRect(), c = (r.left + r.right) / 2, w = r.width / 2 + 3; if (x >= c - w && x < c + w) k = b.dataset.k; });
+    /* 1.9.1: 2 linhas — na coluna do dedo, a linha mais perto na vertical (acima da barra = 1ª, abaixo = 2ª). Posição sem o
+       "crescer" (offset*), senão o ícone escolhido invade a coluna vizinha */
+    if (y > br.top - 80 && y < br.bottom + 40) {
+      var bd = 1e9;
+      U.$$('.rx-i', o.bar).forEach(function (b) {
+        var l = br.left + o.bar.clientLeft + b.offsetLeft - o.bar.scrollLeft, t = br.top + o.bar.clientTop + b.offsetTop, w = b.offsetWidth, h = b.offsetHeight;
+        if (x >= l - 1.5 && x < l + w + 1.5) { var dy = Math.abs(y - (t + h / 2)); if (dy < bd) { bd = dy; k = b.dataset.k; } }
+      });
+    }
     if (k !== o.sel) {
       o.sel = k; U.$$('.rx-i', o.bar).forEach(function (b) { b.classList.toggle('sel', b.dataset.k === k); });
       try { if (k && navigator.vibrate) navigator.vibrate(5); } catch (er) {}
