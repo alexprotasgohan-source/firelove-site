@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<!-- FireLove 1.9.0 — figurinha "Peitos" (desenho próprio, estilo emoji) -->
+<path d="M6 14 C9 22 8 28 6 34" stroke="#7a3b22" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+<path d="M58 14 C55 22 56 28 58 34" stroke="#7a3b22" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+<g stroke="#7a3b22" stroke-width="2.6" stroke-linejoin="round">
+<path d="M32 26 C27 18 9 19 5 33 C2 45 11 55 20 54 C28 53.5 32 46 32 38 Z" fill="#f4b98f"/>
+<path d="M32 26 C37 18 55 19 59 33 C62 45 53 55 44 54 C36 53.5 32 46 32 38 Z" fill="#f4b98f"/>
+</g>
+<circle cx="19" cy="41" r="5.2" fill="#e07b8f" stroke="#a23d58" stroke-width="1.8"/>
+<circle cx="45" cy="41" r="5.2" fill="#e07b8f" stroke="#a23d58" stroke-width="1.8"/>
+<circle cx="19" cy="41" r="1.9" fill="#b8435f"/>
+<circle cx="45" cy="41" r="1.9" fill="#b8435f"/>
+<ellipse cx="13" cy="30" rx="3.4" ry="2" fill="#fff" fill-opacity=".5" transform="rotate(-30 13 30)"/>
+<ellipse cx="51" cy="30" rx="3.4" ry="2" fill="#fff" fill-opacity=".5" transform="rotate(30 51 30)"/>
+<path d="M32 28 L32 36" stroke="#7a3b22" stroke-width="1.8" stroke-linecap="round" stroke-opacity=".6"/>
+</svg>

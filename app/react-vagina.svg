@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<!-- FireLove 1.9.0 — figurinha "Perereca" (desenho próprio, estilo emoji) -->
+<path d="M32 4 C46 10 52 22 52 33 C52 46 43 57 32 60 C21 57 12 46 12 33 C12 22 18 10 32 4 Z" fill="#f4b98f" stroke="#7a3b22" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M32 11 C41 18 44 27 44 35 C44 45 38 52 32 54 C26 52 20 45 20 35 C20 27 23 18 32 11 Z" fill="#ef8fa3" stroke="#a23d58" stroke-width="2.4" stroke-linejoin="round"/>
+<path d="M32 19 C36.5 25 37.5 31 37.5 36 C37.5 42 35 47 32 49 C29 47 26.5 42 26.5 36 C26.5 31 27.5 25 32 19 Z" fill="#c74d6b" stroke="#8d2a45" stroke-width="2" stroke-linejoin="round"/>
+<path d="M32 25 L32 45" stroke="#6e1730" stroke-width="2.2" stroke-linecap="round"/>
+<ellipse cx="32" cy="19" rx="3.2" ry="3.6" fill="#f7a9b9" stroke="#8d2a45" stroke-width="1.8"/>
+<ellipse cx="25" cy="24" rx="2.2" ry="5" fill="#fff" fill-opacity=".4" transform="rotate(20 25 24)"/>
+<ellipse cx="18.5" cy="20" rx="2" ry="4" fill="#fff" fill-opacity=".35" transform="rotate(25 18.5 20)"/>
+<path d="M50 50 q3.2 -8 6.4 0 q-3.2 6.4 -6.4 0z" fill="#6ec6ff" stroke="#2f7bb5" stroke-width="1.2"/>
+</svg>

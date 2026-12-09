@@ -50,7 +50,7 @@ var FL = (function () {
     if (/FL_NUMERO_PROIBIDO/.test(m)) return Filtro.MSG;
     if (/FL_EMAIL_BANIDO|Database error saving new user/i.test(m)) return 'Este e-mail foi banido do FireLove e não pode ser usado.';
     if (/banned/i.test(m)) return 'Esta conta foi banida do FireLove.';
-    var ct = m.match(/FL_(?:CURTIR|PUSH|POST): ?([^\n]*)/); if (ct) return ct[1];   /* 1.8.6 */
+    var ct = m.match(/FL_(?:CURTIR|PUSH|POST|REACAO): ?([^\n]*)/); if (ct) return ct[1];   /* 1.8.6 */
     if (/FL_SO_PREMIUM/.test(m)) return 'Isso é exclusivo do Premium.';
     var mi = m.match(/FL_MIDIAS(?:_GRANDE)?: ?([^\n]*)/); if (mi) return mi[1].charAt(0).toUpperCase() + mi[1].slice(1) + '.';   /* 1.8.5 */
     if (/Invalid login credentials/i.test(m)) return 'E-mail ou senha incorretos.';
@@ -164,8 +164,25 @@ var FL = (function () {
   /* Visualizador de foto em tela cheia com X para fechar */
   /* 1.8.8: na tela cheia de uma POSTAGEM, botão "❤️ N · Ver curtidas" (o número vem do contador da tela de baixo, sempre atual).
      O toque é tratado no app (clique em .lkn[data-qc] abre a lista de quem curtiu). */
+  /* 1.9.0: REAÇÕES (estilo Facebook). Chave curta no banco (fl_post_likes.reacao / fl_comment_likes.reacao); nunca o emoji.
+     Figurinhas próprias em SVG (react-*.svg, desenho do FireLove) para pênis, vagina, peitos e bunda. */
+  D.REACOES = [{ k: 'amei', e: '❤️', l: 'Amei' }, { k: 'fogo', e: '🔥', l: 'Que fogo' }, { k: 'diabinho', e: '😈', l: 'Safadinho' }, { k: 'lingua', e: '👅', l: 'Delícia' },
+    { k: 'lua', e: '🌚', l: 'Hmm' }, { k: 'penis', img: 'react-penis.svg', l: 'Pau duro' }, { k: 'vagina', img: 'react-vagina.svg', l: 'Perereca' },
+    { k: 'peitos', img: 'react-peitos.svg', l: 'Peitos' }, { k: 'bunda', img: 'react-bunda.svg', l: 'Bunda' }, { k: 'molhado', e: '💦', l: 'Molhadinho' }];
+  D.rx = function (k) { for (var i = 0; i < D.REACOES.length; i++) if (D.REACOES[i].k === k) return D.REACOES[i]; return D.REACOES[0]; };
+  D.rxIcone = function (k, cls) {
+    var r = D.rx(k);
+    return r.img ? '<img class="rx-ic rx-svg' + (cls ? ' ' + cls : '') + '" src="' + r.img + '" alt="' + r.l + '" title="' + r.l + '" draggable="false">'
+      : '<span class="rx-ic' + (cls ? ' ' + cls : '') + '" role="img" aria-label="' + r.l + '" title="' + r.l + '">' + r.e + '</span>';
+  };
+  D.rxTotal = function (c) { var n = 0; for (var k in (c || {})) n += +c[k] || 0; return n; };
+  D.rxTop = function (c, max) {   /* as mais usadas (empate: ordem da barra) */
+    return D.REACOES.filter(function (r) { return (c || {})[r.k] > 0; }).sort(function (a, b) { return (c[b.k] - c[a.k]) || (D.REACOES.indexOf(a) - D.REACOES.indexOf(b)); })
+      .slice(0, max || 3).map(function (r) { return r.k; });
+  };
   D.lkChip = function (post) {
     if (!post) return '';
+    if (window.FLRX) return window.FLRX.visor(post);   /* 1.9.0: botão de reagir + "top 3 · N · Ver curtidas" */
     var c = document.querySelector('.lkn[data-qc="' + String(post).replace(/"/g, '') + '"]'), n = c ? (+c.textContent || 0) : null;
     return '<button type="button" class="visor-lk lkn" data-qc="' + U.esc(post) + '" aria-label="Ver quem curtiu">❤️ ' + (n == null ? '' : n + ' · ') + 'Ver curtidas</button>';
   };

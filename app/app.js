@@ -580,10 +580,11 @@
     }
     function desenhar() {
       var p = g.itens[i], a = p.autor, nl = (p.fl_post_likes[0] || {}).count || 0, nc = (p.fl_comments[0] || {}).count || 0;
+      rxSemear('post', p.id, nl);
       v.innerHTML = '<div class="fv-top"><button class="fv-x" aria-label="Fechar">✕</button><div class="fv-au" data-fa="' + a.id + '">' + avatar(a, 'av mini') + '<div><b>' + U.esc(a.apelido) + FL.estrela(a) + '</b><span>' + FL.linhaTipo(a) + ' · ' + U.quando(p.created_at) + '</span></div></div><span class="fv-n">' + (i + 1) + (g.fim ? '/' + g.itens.length : '') + '</span></div>' +
         '<div class="fv-img' + (FL.midiasDe(p).length > 1 ? ' tem-car' : '') + '">' + (FL.midiasDe(p).length > 1 ? carrosselPost(p, FL.midiasDe(p), 'fvc') : p.tipo === 'video' ? videoMarcado('<video data-video="' + U.esc(p.midia) + '" controls playsinline preload="metadata" class="fv-video"></video>', a.apelido, a.id) : '<img alt="" data-foto="' + U.esc(p.midia) + '">' + FL.espHtml(a.id)) + (i > 0 ? '<button class="fv-a fv-p" aria-label="Anterior">‹</button>' : '') + (i < g.itens.length - 1 || !g.fim ? '<button class="fv-a fv-s" aria-label="Próxima">›</button>' : '') + '</div>' +
         '<div class="fv-info">' + (p.expira_em ? '<div class="tmp-tag">⏱ Temporária · some em ' + FL.resta(p.expira_em) + '</div>' : '') + (p.texto ? '<p class="ptx">' + mencoesHtml(p.texto, p.fl_mencoes) + '</p>' : '') +
-        '<div class="pacoes"><button data-fl>🤍 ' + '<span class="lkn" data-qc="' + p.id + '" role="button" tabindex="0" aria-label="Ver quem curtiu">' + nl + '</span></button><button disabled>💬 <span id="fvnc">' + nc + '</span> comentário' + (nc === 1 ? '' : 's') + '</button></div>' +
+        '<div class="pacoes">' + rxBtnPost(p.id, 'data-fl') + '<button disabled>💬 <span id="fvnc">' + nc + '</span> comentário' + (nc === 1 ? '' : 's') + '</button></div>' +
         '<div class="coms" id="fvc"></div></div>' + (v.dataset.espAv ? '' : FL.espAvisoHtml(a.id));
       if (FL.espAtivo(a.id)) v.dataset.espAv = '1';
       FL.preencher(v);
@@ -592,15 +593,8 @@
       if (U.$('.fv-p', v)) U.$('.fv-p', v).onclick = function () { ir(-1); };
       if (U.$('.fv-s', v)) U.$('.fv-s', v).onclick = function () { ir(1); };
       U.$('[data-fa]', v).onclick = function () { m.fechar(); if (a.id === S.me.id) { S.pilha = []; abrirAba('perfil'); } else irPara(function () { verCasal(a.id); }); };
-      var bl = U.$('[data-fl]', v), on = false, pid = p.id;
-      sb.from('fl_post_likes').select('post_id').eq('post_id', p.id).eq('user_id', S.me.id).then(function (r) { if (g.itens[i].id !== pid) return; on = !!(r.data && r.data.length); bl.classList.toggle('on', on); bl.firstChild.nodeValue = (on ? '❤️' : '🤍') + ' '; });
-      bl.onclick = function () {
-        if (S.me.status !== 'aprovado') return aviso('Curtir fica liberado quando o perfil for aprovado.');
-        var sp = U.$('span', bl), op = on ? sb.from('fl_post_likes').delete().eq('post_id', p.id).eq('user_id', S.me.id) : sb.from('fl_post_likes').insert({ post_id: p.id, user_id: S.me.id });
-        on = !on; bl.classList.toggle('on', on); bl.firstChild.nodeValue = (on ? '❤️' : '🤍') + ' '; sp.textContent = (+sp.textContent) + (on ? 1 : -1);
-        p.fl_post_likes = [{ count: +sp.textContent }];
-        op.then(function (r) { if (r.error) aviso(FL.erro(r.error)); });
-      };
+      /* 1.9.0: reações (toque = ❤️ / tirar; segurar = barra) — tratado pelo controle global rx* */
+      if (!RXC.post[p.id] || !RXC.post[p.id].ok) { var pid0 = p.id; rxResumo([pid0]).then(function () { rxSync('post', pid0); }).catch(function () {}); }
       abrirComentarios(U.$('#fvc', v), p, function (n) { var e = U.$('#fvnc', v); if (e) e.textContent = n; p.fl_comments = [{ count: n }]; });
       /* arrastar para os lados */
       var im = U.$('.fv-img', v), x0 = null, y0 = 0, cv = null, sl0 = 0;
@@ -645,9 +639,9 @@
           modo === 'seguindo' ? 'Nada aqui ainda. Siga perfis para ver as postagens deles nesta aba — veja sugestões em <b>Para você</b>.' : 'Nada no feed ainda. Seja o primeiro a postar! 🔥') + '</div>';
         return;
       }
-      return sb.from('fl_post_likes').select('post_id').eq('user_id', S.me.id).in('post_id', ps.map(function (p) { return p.id; })).then(function (rl) {
+      return rxCarregarPosts(ps).then(function () {
         if (el.flReq !== meu) return;
-        var curti = {}; (rl.data || []).forEach(function (x) { curti[x.post_id] = 1; });
+        var curti = {}; ps.forEach(function (p) { curti[p.id] = rxEst('post', p.id).m; });
         el.innerHTML = ps.map(function (p) { return postCard(p, curti[p.id]); }).join('') + (ps.length >= lim && !/^post:/.test(modo) ? '<button class="b b2" id="mais">Carregar mais</button>' : '');
         FL.preencher(el);
         ligarPosts(el, ps, curti, function () { carregarFeed(el, doCasal, lim, modo); });
@@ -678,6 +672,18 @@
     for (var k = 0; k < 6 && MODAIS.length; k++) { var n0 = MODAIS.length; try { MODAIS[MODAIS.length - 1].fechar(); } catch (er) {} if (MODAIS.length === n0) MODAIS.pop(); }   /* fecha visualizador/janelas por cima */
     if (id === S.me.id) { S.pilha = []; abrirAba('perfil'); } else irPara(function () { verCasal(id); });
   }, true);
+  /* 1.9.0: tocar na FOTO ou no NOME de quem comentou abre o perfil (mesma tela de sempre; fecha visualizador/janelas por cima,
+     a seta ‹ volta). Comentário OFICIAL do ADM não tem link. Bloqueio/banido: verCasal mostra "Este perfil não está disponível." (RLS). */
+  function abrirPerfilCom(e) {
+    var a = e.target.closest && e.target.closest('[data-perfil-com]'); if (!a) return;
+    if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault(); e.stopPropagation();
+    var id = a.dataset.perfilCom; if (!id) return;
+    for (var k = 0; k < 6 && MODAIS.length; k++) { var n0 = MODAIS.length; try { MODAIS[MODAIS.length - 1].fechar(); } catch (er) {} if (MODAIS.length === n0) MODAIS.pop(); }
+    if (id === S.me.id) { S.pilha = []; abrirAba('perfil'); } else irPara(function () { verCasal(id); });
+  }
+  document.addEventListener('click', abrirPerfilCom, true);
+  document.addEventListener('keydown', abrirPerfilCom, true);
   /* 1.8.8: VER QUEM CURTIU uma postagem. O coração continua curtindo/descurtindo; o NÚMERO (.lkn[data-qc]) — no feed, na Postagem,
      no visualizador da aba Fotos e o botão "Ver curtidas" da tela cheia — abre a lista. Todos que veem o post (Free e Premium).
      RPC fl_quem_curtiu (security definer): confere se eu vejo o post (mesma regra do RLS) e tira bloqueio (2 sentidos) e banidos. */
@@ -689,13 +695,218 @@
   }
   document.addEventListener('click', abrirQC, true);
   document.addEventListener('keydown', abrirQC, true);
+  /* ================= 1.9.0: REAÇÕES (estilo Facebook/WhatsApp) =================
+     Toque rápido no coração = ❤️ Amei / tirar (igual à curtida de sempre). SEGURAR ~450 ms (celular) ou passar o mouse / botão direito
+     (PC) abre a barra: deslizar o dedo escolhe, soltar confirma; tocar na reação que já é a sua tira; outra troca. Posts (feed 3 abas,
+     Postagem, visualizador da aba Fotos, tela cheia) e comentários/respostas, inclusive postagem/comentário OFICIAL. Servidor: RPC
+     fl_reagir / fl_reagir_com (RLS de sempre + bloqueio), fl_reacoes_resumo (contagem por reação + a minha). Chaves em FL.REACOES. */
+  var RXC = { post: {}, com: {} };   /* id -> { m: minha reação | null, c: { chave: n }, ok: veio do servidor } */
+  function rxEst(kind, id) { return RXC[kind][id] || (RXC[kind][id] = { m: null, c: {} }); }
+  function rxSemear(kind, id, total, minha) {   /* só o total (sem resumo): conta como ❤️ */
+    var e = RXC[kind][id]; if (e && e.ok) return e;
+    e = { m: minha || (e && e.m) || null, c: {} }; if (total) e.c.amei = total; if (e.m && !total) e.c[e.m] = 1;
+    return (RXC[kind][id] = e);
+  }
+  function rxResumo(posts, coms) {
+    posts = posts && posts.length ? posts : null; coms = coms && coms.length ? coms : null;
+    if (!posts && !coms) return Promise.resolve();
+    return sb.rpc('fl_reacoes_resumo', { p_posts: posts || [], p_coms: coms || [] }).then(function (r) {
+      if (r.error) throw r.error;
+      var d = r.data || {};
+      (posts || []).forEach(function (id) { RXC.post[id] = { m: (d.minhas_posts || {})[id] || null, c: (d.posts || {})[id] || {}, ok: true }; });
+      (coms || []).forEach(function (id) { RXC.com[id] = { m: (d.minhas_coms || {})[id] || null, c: (d.coms || {})[id] || {}, ok: true }; });
+    });
+  }
+  function rxCarregarPosts(ps) {
+    var ids = ps.map(function (p) { return p.id; });
+    return rxResumo(ids).catch(function () {   /* servidor sem 1.9.0: só ❤️ */
+      return sb.from('fl_post_likes').select('post_id').eq('user_id', S.me.id).in('post_id', ids).then(function (rl) {
+        var eu = {}; (rl.data || []).forEach(function (x) { eu[x.post_id] = 'amei'; });
+        ps.forEach(function (p) { delete RXC.post[p.id]; rxSemear('post', p.id, (p.fl_post_likes[0] || {}).count || 0, eu[p.id]); });
+      });
+    });
+  }
+  function rxCarregarComs(l) {
+    var ids = l.map(function (c) { return c.id; });
+    return rxResumo(null, ids).catch(function () {
+      return (ids.length ? sb.from('fl_comment_likes').select('comment_id').eq('user_id', S.me.id).in('comment_id', ids) : Promise.resolve({ data: [] })).then(function (rk) {
+        var eu = {}; (rk.data || []).forEach(function (x) { eu[x.comment_id] = 'amei'; });
+        l.forEach(function (c) { delete RXC.com[c.id]; rxSemear('com', c.id, (c.fl_comment_likes && c.fl_comment_likes[0] || {}).count || 0, eu[c.id]); });
+      });
+    });
+  }
+  function rxTopHtml(c) { return FL.rxTop(c).map(function (k) { return FL.rxIcone(k, 'mini'); }).join(''); }
+  function rxMeHtml(m) { return m ? FL.rxIcone(m) : '<span class="rx-ic rx-vazio" aria-hidden="true">🤍</span>'; }
+  function rxRotulo(e, oque) { return e.m ? 'Sua reação: ' + FL.rx(e.m).l + '. Toque para tirar; segure para trocar' : 'Curtir ' + oque + ' (segure para escolher uma reação)'; }
+  function rxPostInner(id, e, semN) {
+    return '<span class="rx-me">' + rxMeHtml(e.m) + '</span>' + (semN ? '' : '<span class="rx-top">' + rxTopHtml(e.c) + '</span><span class="lkn" data-qc="' + id + '" role="button" tabindex="0" aria-label="Ver quem curtiu">' + FL.rxTotal(e.c) + '</span>');
+  }
+  function rxComInner(e) { var n = FL.rxTotal(e.c); return '<i class="rx-me">' + rxMeHtml(e.m) + '</i><span class="rx-cn">' + (n ? '<span class="rx-top">' + rxTopHtml(e.c) + '</span><b>' + n + '</b>' : '') + '</span>'; }
+  function rxBtnPost(id, attrs, cls, semN) {
+    var e = rxEst('post', id);
+    return '<button type="button" ' + (attrs || '') + ' data-rx-post="' + id + '" class="rx-b' + (e.m ? ' on' : '') + (cls ? ' ' + cls : '') + '" aria-pressed="' + !!e.m + '" title="' + U.esc(rxRotulo(e, 'a postagem')) + '">' + rxPostInner(id, e, semN) + '</button>';
+  }
+  function rxBtnCom(id) {
+    var e = rxEst('com', id);
+    return '<button type="button" class="clk rx-b' + (e.m ? ' on' : '') + '" data-cl="' + id + '" data-rx-com="' + id + '" aria-pressed="' + !!e.m + '" aria-label="' + U.esc(rxRotulo(e, 'o comentário')) + '">' + rxComInner(e) + '</button>';
+  }
+  function rxChipInner(e) { var n = FL.rxTotal(e.c); return (n ? '<span class="rx-top">' + rxTopHtml(e.c) + '</span>' : '❤️') + ' ' + n + ' · Ver curtidas'; }
+  function rxSync(kind, id, pop) {
+    var e = rxEst(kind, id), sel = kind === 'post' ? '[data-rx-post="' + id + '"]' : '[data-rx-com="' + id + '"]';
+    U.$$(sel).forEach(function (b) {
+      b.classList.toggle('on', !!e.m); b.setAttribute('aria-pressed', String(!!e.m));
+      if (kind === 'post') b.title = rxRotulo(e, 'a postagem'); else b.setAttribute('aria-label', rxRotulo(e, 'o comentário'));
+      b.innerHTML = kind === 'post' ? rxPostInner(id, e, b.classList.contains('rx-semn')) : rxComInner(e);
+      if (pop) { var me = U.$('.rx-me', b); if (me) { me.classList.add('pop'); setTimeout(function () { me.classList.remove('pop'); }, 450); } }
+    });
+    if (kind === 'post') U.$$('.visor-lk[data-qc="' + id + '"]').forEach(function (c) { c.innerHTML = rxChipInner(e); });
+  }
+  var RX_FILA = {};
+  function rxAplicar(kind, id, nova) {
+    if (!S.me || S.me.status !== 'aprovado') return aviso('Curtir fica liberado quando o perfil for aprovado.');
+    var e = rxEst(kind, id); nova = nova || null;
+    if (nova === e.m) return;
+    var antes = { m: e.m, c: JSON.parse(JSON.stringify(e.c)) };
+    if (e.m) { e.c[e.m] = Math.max(0, (e.c[e.m] || 0) - 1); if (!e.c[e.m]) delete e.c[e.m]; }
+    if (nova) e.c[nova] = (e.c[nova] || 0) + 1;
+    e.m = nova; rxSync(kind, id, true);
+    var ch = kind + ':' + id, seq = ((RX_FILA[ch] || {}).seq || 0) + 1;
+    var ant = (RX_FILA[ch] || {}).p || Promise.resolve();
+    var p = ant.then(function () {   /* em fila: toques rápidos chegam ao banco na ordem */
+      return kind === 'post' ? sb.rpc('fl_reagir', { p_post: id, p_reacao: nova }) : sb.rpc('fl_reagir_com', { p_com: id, p_reacao: nova });
+    }).then(function (r) {
+      if (r.error) { if (RX_FILA[ch].seq === seq) { e.m = antes.m; e.c = antes.c; rxSync(kind, id); } aviso(FL.erro(r.error)); return; }
+      if (RX_FILA[ch].seq !== seq) return;   /* outro toque já está a caminho */
+      var d = r.data || {}; e.m = d.minha || null; e.c = d.contagem || {}; e.ok = true; rxSync(kind, id);
+    }, function () {});
+    RX_FILA[ch] = { seq: seq, p: p };
+  }
+  /* barra de reações */
+  var RXB = null, RXP = null, RX_SEM_CLIQUE = 0, RX_HOV = null, RX_SAI = null;
+  function rxBtnDe(t) { return t && t.closest ? t.closest('[data-rx-post],[data-rx-com]') : null; }
+  function rxFechar() {
+    if (!RXB) return; var b = RXB.bar; RXB = null;
+    b.classList.add('saindo'); setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, 130);
+  }
+  function rxAbrir(btn, modo) {
+    rxFechar(); clearTimeout(RX_HOV); clearTimeout(RX_SAI);
+    var kind = btn.dataset.rxPost ? 'post' : 'com', id = btn.dataset.rxPost || btn.dataset.rxCom, e = rxEst(kind, id);
+    var bar = document.createElement('div'); bar.className = 'rx-bar'; bar.setAttribute('role', 'menu'); bar.setAttribute('aria-label', 'Reações');
+    bar.innerHTML = FL.REACOES.map(function (r, i) {
+      return '<button type="button" class="rx-i' + (e.m === r.k ? ' atual' : '') + '" data-k="' + r.k + '" role="menuitem" aria-label="' + r.l + '" style="animation-delay:' + (i * 22) + 'ms">' + FL.rxIcone(r.k) + '<em>' + r.l + '</em></button>';
+    }).join('');
+    document.body.appendChild(bar);
+    var rb = btn.getBoundingClientRect(), bw = bar.offsetWidth, bh = bar.offsetHeight, vw = document.documentElement.clientWidth, vh = window.innerHeight;
+    var x = Math.min(Math.max(6, rb.left + Math.min(rb.width, 60) / 2 - 30), vw - bw - 6); if (x < 6) x = 6;
+    var y = rb.top - bh - 12; if (y < 60) y = Math.min(rb.bottom + 12, vh - bh - 8);
+    bar.style.left = x + 'px'; bar.style.top = y + 'px';
+    RXB = { bar: bar, btn: btn, kind: kind, id: id, modo: modo, sel: null, top: rb.top };
+    try { if (navigator.vibrate) navigator.vibrate(12); } catch (er) {}
+  }
+  function rxMarcar(x, y) {
+    var o = RXB; if (!o) return; var br = o.bar.getBoundingClientRect(), k = null;
+    if (y > br.top - 80 && y < br.bottom + 8) U.$$('.rx-i', o.bar).forEach(function (b) { var r = b.getBoundingClientRect(), c = (r.left + r.right) / 2, w = r.width / 2 + 3; if (x >= c - w && x < c + w) k = b.dataset.k; });
+    if (k !== o.sel) {
+      o.sel = k; U.$$('.rx-i', o.bar).forEach(function (b) { b.classList.toggle('sel', b.dataset.k === k); });
+      try { if (k && navigator.vibrate) navigator.vibrate(5); } catch (er) {}
+    }
+    o.bar.classList.toggle('escolhendo', !!k);
+  }
+  function RXP_MOVEU(p) { return !!p.moveu; }
+  function rxEscolher(k) {
+    var o = RXB; if (!o) return; var e = rxEst(o.kind, o.id);
+    rxFechar(); rxAplicar(o.kind, o.id, e.m === k ? null : k);
+  }
+  document.addEventListener('pointerdown', function (ev) {
+    var btn = rxBtnDe(ev.target), naBarra = ev.target.closest && ev.target.closest('.rx-bar');
+    if (RXB && !naBarra && btn !== RXB.btn) rxFechar();
+    clearTimeout(RX_HOV);
+    if (!btn || naBarra || (ev.button && ev.button > 0) || (ev.target.closest && ev.target.closest('.lkn'))) return;
+    if (RXP) clearTimeout(RXP.tm);
+    var p = RXP = { btn: btn, x0: ev.clientX, y0: ev.clientY, aberto: false };
+    p.tm = setTimeout(function () { if (RXP !== p) return; p.aberto = true; rxAbrir(btn, 'segurar'); }, 450);
+  }, true);
+  document.addEventListener('pointermove', function (ev) {
+    if (!RXP) return;
+    if (!RXP.aberto) { if (Math.abs(ev.clientX - RXP.x0) > 10 || Math.abs(ev.clientY - RXP.y0) > 10) { clearTimeout(RXP.tm); RXP = null; } return; }
+    RXP.moveu = true; rxMarcar(ev.clientX, ev.clientY);
+  }, true);
+  document.addEventListener('pointerup', function (ev) {
+    if (!RXP) return; clearTimeout(RXP.tm);
+    var p = RXP; RXP = null;
+    if (!p.aberto) return;   /* toque rápido: o click cuida */
+    RX_SEM_CLIQUE = Date.now();
+    if (RXB) { if (RXP_MOVEU(p)) rxMarcar(ev.clientX, ev.clientY); if (RXB.sel) rxEscolher(RXB.sel); else RXB.modo = 'toque'; }   /* soltou fora: a barra fica para tocar */
+  }, true);
+  document.addEventListener('pointercancel', function () { if (!RXP) return; clearTimeout(RXP.tm); if (RXP.aberto) { RX_SEM_CLIQUE = Date.now(); if (RXB) RXB.modo = 'toque'; } RXP = null; }, true);
+  document.addEventListener('touchmove', function (ev) { if (RXP && RXP.aberto && ev.cancelable) ev.preventDefault(); }, { passive: false, capture: true });   /* deslizando na barra: a tela não rola */
+  document.addEventListener('contextmenu', function (ev) {
+    var btn = rxBtnDe(ev.target), naBarra = ev.target.closest && ev.target.closest('.rx-bar');
+    if (!btn && !naBarra) return;
+    ev.preventDefault();
+    if (naBarra || (RXP && RXP.aberto) || (RXB && RXB.btn === btn)) return;
+    if (RXP) { clearTimeout(RXP.tm); RXP = null; }
+    RX_SEM_CLIQUE = Date.now();
+    rxAbrir(btn, 'toque');   /* PC: botão direito; Android: o toque longo também chega aqui */
+  }, true);
+  document.addEventListener('click', function (ev) {
+    var it = ev.target.closest && ev.target.closest('.rx-bar .rx-i');
+    if (it) { ev.preventDefault(); ev.stopPropagation(); rxEscolher(it.dataset.k); return; }
+    var btn = rxBtnDe(ev.target); if (!btn) return;
+    if (ev.target.closest('.lkn')) return;   /* número = lista de quem curtiu (abrirQC) */
+    ev.preventDefault(); ev.stopPropagation();
+    if (Date.now() - RX_SEM_CLIQUE < 700) return;
+    var kind = btn.dataset.rxPost ? 'post' : 'com', id = btn.dataset.rxPost || btn.dataset.rxCom, e = rxEst(kind, id);
+    rxFechar();
+    rxAplicar(kind, id, e.m ? null : 'amei');
+  }, true);
+  document.addEventListener('pointerover', function (ev) {   /* PC: passar o mouse abre a barra */
+    if (ev.pointerType !== 'mouse') return;
+    var btn = rxBtnDe(ev.target), naBarra = ev.target.closest && ev.target.closest('.rx-bar');
+    if (btn || naBarra) clearTimeout(RX_SAI);
+    if (!btn || RXB || RXP || (ev.target.closest && ev.target.closest('.lkn'))) return;
+    clearTimeout(RX_HOV);
+    RX_HOV = setTimeout(function () { if (!RXB && !RXP && btn.matches(':hover') && document.body.contains(btn)) rxAbrir(btn, 'mouse'); }, 650);
+  });
+  document.addEventListener('pointerout', function (ev) {
+    if (ev.pointerType !== 'mouse') return;
+    var de = rxBtnDe(ev.target) || (ev.target.closest && ev.target.closest('.rx-bar')); if (!de) return;
+    var rt = ev.relatedTarget, para = rt && rt.closest && (rxBtnDe(rt) || rt.closest('.rx-bar'));
+    if (para) return;
+    clearTimeout(RX_HOV);
+    if (RXB && RXB.modo === 'mouse') RX_SAI = setTimeout(rxFechar, 450);
+  });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && RXB) { ev.stopPropagation(); rxFechar(); } }, true);
+  window.addEventListener('scroll', function () {   /* rolou de verdade (o botão saiu do lugar) = fecha */
+    if (!RXB || RXP) return;
+    var t = RXB.btn.getBoundingClientRect().top; if (!document.body.contains(RXB.btn) || Math.abs(t - RXB.top) > 40) rxFechar();
+  }, true);
+  window.FLRX = {
+    visor: function (post) {   /* tela cheia: botão de reagir + "top 3 · N · Ver curtidas" */
+      if (!RXC.post[post] || !RXC.post[post].ok) {
+        var c = document.querySelector('.lkn[data-qc="' + String(post).replace(/"/g, '') + '"]'); rxSemear('post', post, c ? (+c.textContent || 0) : 0);
+        rxResumo([post]).then(function () { rxSync('post', post); }).catch(function () {});
+      }
+      return '<div class="visor-rx">' + rxBtnPost(post, '', 'rx-semn visor-rxb', true) + '<button type="button" class="visor-lk lkn" data-qc="' + U.esc(post) + '" aria-label="Ver quem curtiu">' + rxChipInner(rxEst('post', post)) + '</button></div>';
+    }
+  };
   function verCurtidas(post) {
-    var POR = 50, off = 0, lista = [];
-    var m = modal('<div id="qcl"><div class="vazio"><span class="spin"></span></div></div>', { titulo: 'Curtidas' });
+    var POR = 50, off = 0, lista = [], filtro = null, cont = null, req = 0;   /* 1.9.0: reação de cada pessoa + filtro por reação */
+    var m = modal('<div class="qc-chips" id="qcch"></div><div id="qcl"><div class="vazio"><span class="spin"></span></div></div>', { titulo: 'Curtidas' });
     m.el.classList.add('folha'); m.el.setAttribute('data-quem-curtiu', post);
-    var box = U.$('#qcl', m.el);
+    var box = U.$('#qcl', m.el), chips = U.$('#qcch', m.el);
     function linha(c) {
-      return '<div class="conv qc-i" data-id="' + U.esc(c.id) + '" role="button" tabindex="0">' + avatar(c) + '<div class="t"><b>' + U.esc(c.apelido) + FL.estrela(c) + '</b><span>' + FL.linhaTipo(c) + '</span></div><i class="qc-h" aria-hidden="true">❤️</i></div>';
+      return '<div class="conv qc-i" data-id="' + U.esc(c.id) + '" data-rx="' + U.esc(c.reacao || 'amei') + '" role="button" tabindex="0">' + avatar(c) + '<div class="t"><b>' + U.esc(c.apelido) + FL.estrela(c) + '</b><span>' + FL.linhaTipo(c) + '</span></div><i class="qc-h">' + FL.rxIcone(c.reacao || 'amei') + '</i></div>';
+    }
+    function desenharChips() {
+      if (!cont) { chips.innerHTML = ''; return; }
+      var ks = FL.rxTop(cont, 20), tot = FL.rxTotal(cont);
+      chips.innerHTML = tot ? '<button type="button" class="qc-chip' + (filtro ? '' : ' on') + '" data-f="">Todos <b>' + tot + '</b></button>' + ks.map(function (k) {
+        return '<button type="button" class="qc-chip' + (filtro === k ? ' on' : '') + '" data-f="' + k + '" aria-label="' + FL.rx(k).l + ': ' + cont[k] + '">' + FL.rxIcone(k) + ' <b>' + cont[k] + '</b></button>';
+      }).join('') : '';
+      U.$$('.qc-chip', chips).forEach(function (b) {
+        b.onclick = function () { var f = b.dataset.f || null; if (f === filtro) return; filtro = f; off = 0; lista = []; desenharChips(); box.innerHTML = '<div class="vazio"><span class="spin"></span></div>'; buscar(); };
+      });
     }
     function desenhar(mais) {
       box.innerHTML = lista.length ? '<div class="qc-lst">' + lista.map(linha).join('') + '</div>' + (mais ? '<button class="b b2" id="qcmais">Ver mais</button>' : '')
@@ -712,12 +923,15 @@
       if (U.$('#qcmais', box)) U.$('#qcmais', box).onclick = function () { this.disabled = true; this.innerHTML = '<span class="spin"></span>'; buscar(); };
     }
     function buscar() {
-      sb.rpc('fl_quem_curtiu', { p_post: post, p_limit: POR, p_offset: off }).then(function (r) {
+      var meu = ++req, arg = { p_post: post, p_limit: POR, p_offset: off }; if (filtro) arg.p_reacao = filtro;
+      sb.rpc('fl_quem_curtiu', arg).then(function (r) {
         if (r.error) throw r.error;
+        if (meu !== req) return;
         var d = r.data || {}, l = d.lista || [];
         off += l.length; lista = lista.concat(l);
+        if (d.contagem) { cont = d.contagem; desenharChips(); }
         if (document.body.contains(m.el)) desenhar(!!d.mais);
-      }).catch(function (e) { if (document.body.contains(m.el)) box.innerHTML = '<div class="vazio">' + U.esc(FL.erro(e)) + '</div>'; });
+      }).catch(function (e) { if (meu === req && document.body.contains(m.el)) box.innerHTML = '<div class="vazio">' + U.esc(FL.erro(e)) + '</div>'; });
     }
     buscar();
     return m;
@@ -778,7 +992,7 @@
      da mesma pessoa = 1 aviso), não repete curtida/seguir (curtir-descurtir-curtir = 1 aviso), não avisa a si mesmo nem com bloqueio
      e respeita os tipos desligados (ADM e usuário). Free não vê QUEM curtiu o perfil / seguiu (se não for mútuo) / mandou mensagem
      (regra do Premium): o aviso chega sem nome (anonimo). Sino = não lidos; tocar abre o lugar e marca como lido. */
-  var AV_SEL = 'id,tipo,qtd,anonimo,oficial,post_id,comment_id,lida_em,created_at,de_id,de:fl_profiles!fl_notificacoes_de_id_fkey(id,apelido,fotos,premium_until,status,visto_em),post:fl_posts(tipo,midias)';
+  var AV_SEL = 'id,tipo,qtd,anonimo,oficial,reacao,post_id,comment_id,lida_em,created_at,de_id,de:fl_profiles!fl_notificacoes_de_id_fkey(id,apelido,fotos,premium_until,status,visto_em),post:fl_posts(tipo,midias)';
   var AV_TIPOS = [['mensagem', '💬', 'Mensagens novas no chat'], ['curtida', '❤️', 'Curtidas nas suas fotos, vídeos e postagens'], ['comentario', '💭', 'Comentários nas suas postagens'],
     ['curtida_com', '👍', 'Curtidas nos seus comentários'], ['resposta', '↩️', 'Respostas aos seus comentários'], ['mencao', '@', 'Quando marcarem vocês com @'],
     ['seguidor', '👥', 'Novos seguidores'], ['curtida_perfil', '💘', 'Curtidas no perfil (aba Curtidas)']];
@@ -788,8 +1002,8 @@
     var oque = pt.midias && pt.midias.length > 1 ? 'sua postagem' : pt.tipo === 'foto' ? 'sua foto' : pt.tipo === 'video' ? 'seu vídeo' : 'sua postagem';
     switch (n.tipo) {
       case 'mensagem': return de ? de + ' enviou ' + (q > 1 ? q + ' mensagens' : 'uma mensagem') : 'Você recebeu ' + (q > 1 ? q + ' mensagens' : 'uma mensagem') + ' no privado 🔒';
-      case 'curtida': return (de || 'Alguém') + ' curtiu ' + oque;
-      case 'curtida_com': return (de || 'Alguém') + ' curtiu seu comentário';
+      case 'curtida': return (de || 'Alguém') + (rxAv(n) ? ' reagiu com ' + rxAv(n) + (oque === 'seu vídeo' ? ' ao seu vídeo' : ' à ' + oque) : ' curtiu ' + oque);   /* 1.9.0 */
+      case 'curtida_com': return (de || 'Alguém') + (rxAv(n) ? ' reagiu com ' + rxAv(n) + ' ao seu comentário' : ' curtiu seu comentário');
       case 'comentario': return (de || 'Alguém') + (q > 1 ? ' fez ' + q + ' comentários em ' : ' comentou em ') + oque;
       case 'resposta': return (de || 'Alguém') + ' respondeu ao seu comentário';
       case 'mencao': return (de || 'Alguém') + ' marcou vocês numa postagem';
@@ -799,6 +1013,9 @@
     }
     return (de || 'FireLove') + ': novo aviso';
   }
+  /* 1.9.0: reação no aviso — emoji nativo = o emoji; figurinha = o nome ("reagiu com Pau duro"); amei = "curtiu" (texto de sempre) */
+  function rxAv(n) { var k = n && n.reacao; if (!k || k === 'amei' || (n.tipo !== 'curtida' && n.tipo !== 'curtida_com')) return ''; var r = FL.rx(k); return r.img ? r.l : r.e; }
+  function iconeAvisoHtml(n) { return n.reacao && (n.tipo === 'curtida' || n.tipo === 'curtida_com') ? FL.rxIcone(n.reacao, 'mini') : iconeAviso(n.tipo); }
   function iconeAviso(t) { return { mensagem: '💬', curtida: '❤️', curtida_com: '👍', comentario: '💭', resposta: '↩️', mencao: '@', mencao_com: '@', seguidor: '👥', curtida_perfil: '💘' }[t] || '🔔'; }
   function contarNotif() {
     if (!S.me) return Promise.resolve(0);
@@ -841,7 +1058,7 @@
       if (!l.length) { el.innerHTML = '<div class="vazio">Nenhum aviso por enquanto. Mensagens, curtidas, comentários, respostas, marcações e novos seguidores aparecem aqui.</div>'; return; }
       el.innerHTML = l.map(function (n, k) {
         var av = n.oficial ? admAvatar('av') : n.anonimo || !n.de ? '<div class="av av-anon">' + iconeAviso(n.tipo) + '</div>' : avatar(n.de);
-        return '<div class="conv notif' + (n.lida_em ? '' : ' nova') + '" data-k="' + k + '">' + av + '<div class="t"><b class="av-txt">' + U.esc(textoAviso(n)) + '</b><span>' + iconeAviso(n.tipo) + ' ' + U.quando(n.created_at) + '</span></div>' + (n.lida_em ? '' : '<i class="av-ponto" aria-label="não lido"></i>') + '</div>';
+        return '<div class="conv notif' + (n.lida_em ? '' : ' nova') + '" data-k="' + k + '">' + av + '<div class="t"><b class="av-txt">' + U.esc(textoAviso(n)) + '</b><span>' + iconeAvisoHtml(n) + ' ' + U.quando(n.created_at) + '</span></div>' + (n.lida_em ? '' : '<i class="av-ponto" aria-label="não lido"></i>') + '</div>';
       }).join('');
       FL.preencher(el);
       U.$$('[data-k]', el).forEach(function (d) { d.onclick = function () { var n = l[+d.dataset.k]; d.classList.remove('nova'); var p = U.$('.av-ponto', d); if (p) p.remove(); irAviso(n); }; });
@@ -933,6 +1150,7 @@
       S.canalAv = sb.channel('fl-av-' + S.me.id).on('postgres_changes', { event: '*', schema: 'public', table: 'fl_notificacoes', filter: 'user_id=eq.' + S.me.id }, function (p) {
         var n = p.new || {};
         if (p.eventType === 'DELETE' || n.lida_em) return contarNotif();
+        if (p.eventType === 'UPDATE' && (n.tipo === 'curtida' || n.tipo === 'curtida_com')) { if (U.$('#nlst') && document.visibilityState === 'visible') telaNotif(); return; }   /* 1.9.0: trocou a reação = só atualiza o texto (sem aviso novo) */
         novoAviso(n.id);
       }).subscribe(function (st) { S.avRT = st === 'SUBSCRIBED'; });
     } catch (e) {}
@@ -1004,7 +1222,7 @@
     if (p.expira_em) rev = '<div class="tmp-tag" data-exp="' + U.esc(p.expira_em) + '">⏱ Temporária · some em ' + FL.resta(p.expira_em) + '</div>' + rev;
     return '<div class="card post" data-p="' + p.id + '"><div class="ph" data-autor="' + a.id + '">' + avatar(a) + '<div class="t"><b>' + U.esc(a.apelido) + FL.estrela(a) + '</b><span class="ptipo">' + FL.linhaTipo(a) + '</span><span class="mu sm">' + U.quando(p.created_at) + ' · ' + (p.visibilidade === 'seguidos' ? (p.user_id === S.me.id ? '👥 Só quem eu sigo' : '👥 Restrito') : '🌎 Todos') + '</span></div>' +
       '<button class="s menu" data-menu="' + p.id + '">⋯</button></div>' + rev + (p.texto ? '<p class="ptx">' + mencoesHtml(p.texto, (p.fl_mencoes || []).filter(function (m) { return !m.comment_id; })) + '</p>' : '') + midia +
-      '<div class="pacoes"><button data-like="' + p.id + '" class="' + (euCurti ? 'on' : '') + '">' + (euCurti ? '❤️' : '🤍') + ' ' + '<span class="lkn" data-qc="' + p.id + '" role="button" tabindex="0" aria-label="Ver quem curtiu">' + nl + '</span></button><button data-com="' + p.id + '">💬 <span>' + nc + '</span> comentário' + (nc === 1 ? '' : 's') + '</button></div><div class="coms" id="cm_' + p.id + '"></div></div>';
+      '<div class="pacoes">' + rxBtnPost(p.id, 'data-like="' + p.id + '"') + '<button data-com="' + p.id + '">💬 <span>' + nc + '</span> comentário' + (nc === 1 ? '' : 's') + '</button></div><div class="coms" id="cm_' + p.id + '"></div></div>';
   }
   /* 1.8.9: POSTAGEM OFICIAL do ADM (aba Todos). Identidade "transparente": nome/foto oficiais (Ajustes do ADM), nome azul + ✔ OFICIAL,
      nada abre perfil/seguir/chat/denúncia (sem data-autor e sem ⋯). Mídia sem marca d'água de @ (o ADM não grava marca). Curtir,
@@ -1014,21 +1232,13 @@
     var midia = !p.midia ? '' : ms.length > 1 ? carrosselPost(p, ms) : p.tipo === 'video' ? '<video data-video="' + U.esc(p.midia) + '" controls playsinline preload="metadata" class="pmid"></video>' : '<img class="pmid" data-foto="' + U.esc(p.midia) + '" data-ver="' + U.esc(p.midia) + '" data-qc="' + p.id + '">';
     return '<div class="card post post-of" data-p="' + p.id + '"><div class="ph ph-of">' + admAvatar('av') + '<div class="t"><b class="nome-of">' + U.esc(admNome()) + ' ' + SELO_OF + '</b><span class="ptipo">Postagem oficial do FireLove</span><span class="mu sm">' + U.quando(p.created_at) + ' · 🌎 Todos</span></div></div>' +
       (p.texto ? '<p class="ptx">' + mencoesHtml(p.texto, (p.fl_mencoes || []).filter(function (m) { return !m.comment_id; })) + '</p>' : '') + midia +
-      '<div class="pacoes"><button data-like="' + p.id + '" class="' + (euCurti ? 'on' : '') + '">' + (euCurti ? '❤️' : '🤍') + ' ' + '<span class="lkn" data-qc="' + p.id + '" role="button" tabindex="0" aria-label="Ver quem curtiu">' + nl + '</span></button><button data-com="' + p.id + '">💬 <span>' + nc + '</span> comentário' + (nc === 1 ? '' : 's') + '</button></div><div class="coms" id="cm_' + p.id + '"></div></div>';
+      '<div class="pacoes">' + rxBtnPost(p.id, 'data-like="' + p.id + '"') + '<button data-com="' + p.id + '">💬 <span>' + nc + '</span> comentário' + (nc === 1 ? '' : 's') + '</button></div><div class="coms" id="cm_' + p.id + '"></div></div>';
   }
   function ligarPosts(el, ps, curti, recarregar) {
     var por = function (id) { return ps.filter(function (x) { return x.id === id; })[0]; };
     U.$$('.post[data-p]', el).forEach(function (pc) { var p = por(pc.dataset.p); if (p) ligarVerCarrossel(pc, p); });
     U.$$('[data-autor]', el).forEach(function (d) { d.onclick = function (e) { if (e.target.closest('[data-menu]')) return; var id = d.dataset.autor; if (id === S.me.id) { S.pilha = []; abrirAba('perfil'); } else irPara(function () { verCasal(id); }); }; });
-    U.$$('[data-like]', el).forEach(function (b) {
-      b.onclick = function () {
-        var id = b.dataset.like, on = !!curti[id], sp = U.$('span', b);
-        if (S.me.status !== 'aprovado') return aviso('Curtir fica liberado quando o perfil for aprovado.');
-        var op = on ? sb.from('fl_post_likes').delete().eq('post_id', id).eq('user_id', S.me.id) : sb.from('fl_post_likes').insert({ post_id: id, user_id: S.me.id });
-        curti[id] = !on; b.classList.toggle('on', !on); b.firstChild.nodeValue = (!on ? '❤️' : '🤍') + ' '; sp.textContent = (+sp.textContent) + (on ? -1 : 1);
-        op.then(function (r) { if (r.error) { aviso(FL.erro(r.error)); recarregar(); } });
-      };
-    });
+    /* 1.9.0: curtir/reagir ([data-like]) = controle global de reações (rxAplicar) */
     U.$$('[data-com]', el).forEach(function (b) { b.onclick = function () { var box = U.$('#cm_' + b.dataset.com, el); if (box.innerHTML) box.innerHTML = ''; else abrirComentarios(box, por(b.dataset.com), function (n) { U.$('span', b).textContent = n; }); }; });
     U.$$('[data-menu]', el).forEach(function (b) {
       b.onclick = function (ev) {
@@ -1065,10 +1275,7 @@
     sb.from('fl_comments').select('id,user_id,texto,created_at,parent_id,oficial,autor:fl_profiles!fl_comments_user_id_fkey(id,apelido,fotos,premium_until,status,visto_em),fl_mencoes!fl_mencoes_comment_id_fkey(token,alvo),fl_comment_likes(count)').eq('post_id', p.id).order('created_at').limit(300).then(function (r) {
       var l = (r.data || []).filter(function (c) { if (c.oficial) c.autor = admAutor(); return c.autor; });   /* 1.8.8: comentário oficial do ADM */
       /* 1.8.6: curtidas nos comentários — as minhas numa 2ª consulta (contagem vem junto) */
-      return (l.length ? sb.from('fl_comment_likes').select('comment_id').eq('user_id', S.me.id).in('comment_id', l.map(function (c) { return c.id; })) : Promise.resolve({ data: [] })).then(function (rk) {
-        var minhas = {}; (rk.data || []).forEach(function (x) { minhas[x.comment_id] = 1; });
-        return { l: l, minhas: minhas };
-      });
+      return rxCarregarComs(l).then(function () { return { l: l, minhas: {} }; });   /* 1.9.0: reações (contagem por reação + a minha) */
     }).then(function (o) {
       var l = o.l, minhas = o.minhas;
       atualizarN(l.length);
@@ -1078,10 +1285,9 @@
       var ok = S.me.status === 'aprovado';
       var um = function (c, resp) {
         var pode = c.user_id === S.me.id || p.user_id === S.me.id;
-        var nk = (c.fl_comment_likes && c.fl_comment_likes[0] || {}).count || 0, eu = !!minhas[c.id];
-        return '<div class="com' + (resp ? ' resp' : '') + (c.oficial ? ' com-of' : '') + '" data-cid="' + c.id + '">' + (c.oficial ? admAvatar('av mini') : avatar(c.autor, 'av mini')) + '<div class="cb"><b>' + U.esc(c.autor.apelido) + (c.oficial ? ' ' + SELO_OF : FL.estrela(c.autor)) + '</b> ' + mencoesHtml(c.texto, c.fl_mencoes) + '<div class="mu sm">' + U.quando(c.created_at) +
+        return '<div class="com' + (resp ? ' resp' : '') + (c.oficial ? ' com-of' : '') + '" data-cid="' + c.id + '">' + (c.oficial ? admAvatar('av mini') : '<span class="com-au" data-perfil-com="' + U.esc(c.user_id) + '" role="link" tabindex="0" aria-label="Ver perfil de ' + U.esc(c.autor.apelido) + '">' + avatar(c.autor, 'av mini') + '</span>') + '<div class="cb">' + (c.oficial ? '<b>' + U.esc(c.autor.apelido) + ' ' + SELO_OF + '</b> ' : '<b class="com-nome" data-perfil-com="' + U.esc(c.user_id) + '" role="link" tabindex="0">' + U.esc(c.autor.apelido) + FL.estrela(c.autor) + '</b> ') + mencoesHtml(c.texto, c.fl_mencoes) + '<div class="mu sm">' + U.quando(c.created_at) +
           (ok ? ' · <a href="#" class="cresp" data-rc="' + c.id + '">Responder</a>' : '') + (pode ? ' · <a href="#" data-dc="' + c.id + '">apagar</a>' : '') + '</div></div>' +
-          '<button type="button" class="clk' + (eu ? ' on' : '') + '" data-cl="' + c.id + '" aria-label="' + (eu ? 'Descurtir' : 'Curtir') + ' comentário" aria-pressed="' + eu + '"><i>' + (eu ? '❤️' : '🤍') + '</i><span>' + (nk || '') + '</span></button></div>';
+          rxBtnCom(c.id) + '</div>';
       };
       box.innerHTML = topo.map(function (c) {
         var fs = filhos[c.id] || [];
@@ -1089,21 +1295,7 @@
       }).join('') + (ok ? '<div class="cresp-faixa" hidden><span></span><button type="button" class="lnk" aria-label="Cancelar resposta">✕</button></div><div class="row cin"><input placeholder="Escreva um comentário… (@ para marcar)" maxlength="1000" autocapitalize="sentences"><button class="s p">Enviar</button></div>' : '<p class="mu sm">Comentar fica liberado quando o perfil for aprovado.</p>');
       FL.preencher(box);
       U.$$('[data-dc]', box).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); sb.from('fl_comments').delete().eq('id', a.dataset.dc).then(function () { abrirComentarios(box, p, atualizarN); }); }; });
-      /* 1.8.6: ❤️ no comentário (1 por perfil; curtir/descurtir; servidor recusa bloqueio) */
-      U.$$('[data-cl]', box).forEach(function (bt) {
-        bt.onclick = function (e) {
-          e.preventDefault(); e.stopPropagation();
-          if (S.me.status !== 'aprovado') return aviso('Curtir fica liberado quando o perfil for aprovado.');
-          if (bt.disabled) return;
-          var id = bt.dataset.cl, on = bt.classList.contains('on'), sp = U.$('span', bt), n = (+sp.textContent || 0) + (on ? -1 : 1);
-          bt.classList.toggle('on', !on); U.$('i', bt).textContent = on ? '🤍' : '❤️'; sp.textContent = n > 0 ? n : ''; bt.setAttribute('aria-pressed', String(!on)); bt.disabled = true;
-          var op = on ? sb.from('fl_comment_likes').delete().eq('comment_id', id).eq('user_id', S.me.id) : sb.from('fl_comment_likes').insert({ comment_id: id, user_id: S.me.id });
-          op.then(function (x) {
-            bt.disabled = false;
-            if (x.error && !/duplicate|23505/.test(String(x.error.message || x.error.code))) { aviso(FL.erro(x.error)); abrirComentarios(box, p, atualizarN); }
-          });
-        };
-      });
+      /* 1.9.0: ❤️/reação no comentário = controle global de reações (rxAplicar; servidor recusa bloqueio) */
       var inp = U.$('.cin input', box), bt = U.$('.cin button', box), fx = U.$('.cresp-faixa', box);
       if (!inp) return;
       ligarMencao(inp);   /* 1.7.7 */
