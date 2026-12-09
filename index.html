@@ -1,0 +1,678 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="google-site-verification" content="v-cLz9bpFK84JsDHcILMLxqM5k0DjtmpShhjye92xjE" />
+    <title>FireLove — Rede social liberal para casais e solteiros +18</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap"
+    />
+    <link rel="stylesheet" href="hark.css" />
+    <link rel="stylesheet" href="hark-hero.css" />
+    <style>
+      .x-brand { display: flex; align-items: center; gap: 14px; }
+      .x-brand img { width: 56px; height: 56px; border-radius: var(--r-s); border: 1px solid var(--hero-glass-stroke); flex: none; }
+      .x-phones { display: flex; flex-wrap: wrap; justify-content: center; gap: clamp(16px, 3vw, 32px); margin: 0; }
+      .x-phone { margin: 0; display: grid; gap: 10px; justify-items: center; width: min(240px, 100%); }
+      .x-phone img {
+        display: block;
+        width: 100%;
+        aspect-ratio: 780 / 1688;
+        height: auto;
+        object-fit: contain;
+        border-radius: var(--r-xl);
+        border: 6px solid var(--fill-primary);
+        background: var(--fill-tertiary);
+        box-shadow: var(--hark-shadow);
+      }
+      .x-phone figcaption { font: var(--type-caption); color: var(--text-secondary); text-align: center; }
+      .x-stack { display: grid; gap: 20px; }
+      .x-stack ol { padding-left: 1.2em; display: grid; gap: 8px; }
+      .x-phone video {
+        display: block;
+        width: 100%;
+        aspect-ratio: 9 / 16;
+        height: auto;
+        object-fit: cover;
+        border-radius: var(--r-xl);
+        border: 6px solid var(--fill-primary);
+        background: var(--fill-primary);
+        box-shadow: var(--hark-shadow);
+      }
+      .x-phone .x-vcap { display: grid; gap: 4px; text-align: center; }
+      .x-vcap h3 { margin: 0; font: var(--type-label); font-weight: var(--weight-bold); color: var(--text-primary); }
+      .x-vcap p { margin: 0; font: var(--type-small); color: var(--text-secondary); }
+      .x-rules h3 { margin: 0 0 4px; font: var(--type-heading); }
+      .x-rules ul { padding-left: 1.2em; display: grid; gap: 10px; margin: 0; }
+      .x-comments { display: grid; gap: 28px; max-width: 640px; }
+      .x-form { display: grid; gap: 8px; padding: 20px; border-radius: var(--r-l); background: var(--fill-tertiary); }
+      .x-form label { font: var(--type-label); font-weight: var(--weight-medium); color: var(--text-primary); }
+      .x-form input, .x-form textarea {
+        font: var(--type-body);
+        color: var(--text-primary);
+        background: var(--fill-primary-on);
+        border: 1px solid var(--stroke-primary);
+        border-radius: var(--r-s);
+        padding: 10px 12px;
+        width: 100%;
+        box-sizing: border-box;
+        min-height: var(--tap);
+        resize: vertical;
+      }
+      .x-form input:focus-visible, .x-form textarea:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 1px; }
+      .x-form-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 4px; }
+      .x-form-foot span { font: var(--type-caption); color: var(--text-secondary); }
+      .x-form .x-send {
+        min-height: var(--tap);
+        padding: 0 22px;
+        border: 0;
+        border-radius: var(--r-pill);
+        background: var(--fill-primary);
+        color: var(--text-primary-on);
+        font: var(--type-label);
+        font-weight: var(--weight-medium);
+        cursor: pointer;
+      }
+      .x-form .x-send:disabled { opacity: 0.5; cursor: default; }
+      #flc-msg { min-height: 1.2em; margin: 0; font: var(--type-small); color: var(--text-secondary); }
+      #flc-msg.ok, #flc-msg.erro { color: var(--text-primary); padding-left: 10px; border-left: 3px solid var(--fill-system-green); }
+      #flc-msg.erro { border-left-color: var(--fill-system-red); }
+      #flc-lista .flc-item { padding: 14px 0; border-top: 1px solid var(--stroke-secondary); }
+      #flc-lista .flc-item b { display: inline-block; margin-right: 8px; font-weight: var(--weight-bold); }
+      #flc-lista .flc-item time { font: var(--type-caption); color: var(--text-secondary); }
+      #flc-lista .flc-item p { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+      #flc-lista .flc-vazio { margin: 0; color: var(--text-secondary); }
+    </style>
+  </head>
+  <body>
+    <div class="page" id="top">
+      <header class="nav glass" data-auto></header>
+      <main class="main">
+        <section class="hero">
+          <img class="hero__img" src="fl_hero.png" alt="Casal num píer à beira do rio, ao pôr do sol" />
+          <div class="hero__copy">
+            <p class="hero__eyebrow">Somente +18 · Feito em Manaus/AM</p>
+            <div class="x-brand">
+              <img src="icon-512.png" alt="Logo do FireLove" />
+              <h1>FireLove</h1>
+            </div>
+            <p class="hero__sub">Rede social liberal para casais e solteiros +18. Discreta, segura e com regras claras.</p>
+            <p class="hero__meta">Android · iPhone pelo navegador · Conta Free grátis</p>
+          </div>
+          <aside class="callout" aria-label="Instale o app">
+            <p class="callout__head">Comece agora</p>
+            <p class="callout__lead"><strong>Instale o FireLove.</strong> Crie sua conta em poucos minutos.</p>
+            <div class="links">
+              <a class="btn" href="FireLove.apk" target="_blank" rel="noopener">Baixar para Android</a>
+              <a class="btn" href="https://firelove.com.br/app/" target="_blank" rel="noopener">Abrir no iPhone / navegador</a>
+            </div>
+            <p class="fineprint">Somente para maiores de 18 anos.</p>
+          </aside>
+        </section>
+
+        <section class="section" id="sobre" data-nav="O que é">
+          <div class="head">
+            <p class="head__eyebrow">O que é</p>
+            <h2>Um espaço liberal, adulto e discreto para casais e solteiros.</h2>
+          </div>
+          <div class="pair">
+            <div class="x-stack">
+              <div class="prose">
+                <p>O FireLove é uma rede social liberal para casais e solteiros maiores de 18 anos, feita no Brasil, em Manaus/AM.</p>
+              </div>
+              <div class="cards">
+                <div>
+                  <h3>Tipos de perfil</h3>
+                  <ul>
+                    <li>Casal (3 tipos)</li>
+                    <li>Solteiros: Homem, Mulher, Homem Trans, Mulher Trans, Não-binário</li>
+                  </ul>
+                </div>
+                <div>
+                  <h3>Cada perfil mostra</h3>
+                  <ul>
+                    <li>Tipo e cidade</li>
+                    <li>Idades e orientação</li>
+                    <li>O que busca: casais, mulheres, homens...</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+            <div class="x-phones">
+              <figure class="x-phone">
+                <img src="perfil_topo.png" alt="Tela de perfil do FireLove" />
+                <figcaption>Topo de um perfil</figcaption>
+              </figure>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" id="videos" data-nav="Vídeos">
+          <div class="head">
+            <p class="head__eyebrow">Vídeos</p>
+            <h2>Veja o FireLove em ação, em menos de 2 minutos cada.</h2>
+          </div>
+          <div class="x-phones">
+            <figure class="x-phone">
+              <video controls playsinline preload="none" poster="videos/poster-comercial.jpg" aria-label="Vídeo: Comercial do FireLove">
+                <source src="videos/comercial-firelove.mp4" type="video/mp4" />
+              </video>
+              <figcaption class="x-vcap"><h3>Comercial</h3><p>Conheça o FireLove em 54 segundos.</p></figcaption>
+            </figure>
+            <figure class="x-phone">
+              <video controls playsinline preload="none" poster="https://cdn.jsdelivr.net/gh/aleborges103-prog/ManuDesk@05cddbd6479adddac44ef36280811be83242df52/extras/firelove/videos/poster-tutorial.jpg" aria-label="Vídeo: Como usar o FireLove">
+                <source src="https://cdn.jsdelivr.net/gh/aleborges103-prog/ManuDesk@05cddbd6479adddac44ef36280811be83242df52/extras/firelove/videos/tutorial-firelove.mp4" type="video/mp4" />
+              </video>
+              <figcaption class="x-vcap"><h3>Como usar</h3><p>Do download ao primeiro post, passo a passo (1 min 27 s).</p></figcaption>
+            </figure>
+            <figure class="x-phone">
+              <video controls playsinline preload="none" poster="https://cdn.jsdelivr.net/gh/aleborges103-prog/ManuDesk@371301eb30af8a9d509872df89756efd7d5d5c78/extras/firelove/videos/poster-regras-v2.jpg" aria-label="Vídeo: Regras do FireLove">
+                <source src="https://cdn.jsdelivr.net/gh/aleborges103-prog/ManuDesk@371301eb30af8a9d509872df89756efd7d5d5c78/extras/firelove/videos/regras-firelove-v2.mp4" type="video/mp4" />
+              </video>
+              <figcaption class="x-vcap"><h3>Regras</h3><p>O que pode e o que não pode (46 s).</p></figcaption>
+            </figure>
+          </div>
+        </section>
+
+        <section class="section" id="recursos" data-nav="Recursos">
+          <div class="head">
+            <p class="head__eyebrow">Recursos</p>
+            <h2>Tudo de uma rede social, com controles feitos para a discrição.</h2>
+          </div>
+          <div class="cards">
+            <div>
+              <h3>Feed e perfil</h3>
+              <ul>
+                <li>Feed e aba Fotos do perfil</li>
+                <li>Curtidas, comentários e seguidores</li>
+                <li>Explorar perfis por tipo</li>
+              </ul>
+            </div>
+            <div>
+              <h3>Chat e lives <span class="pill">Premium</span></h3>
+              <ul>
+                <li>Chat privado com áudio, foto e vídeo</li>
+                <li>Lives ao vivo</li>
+              </ul>
+            </div>
+            <div>
+              <h3>Conteúdo que some</h3>
+              <ul>
+                <li>Foto ou vídeo temporário no chat, que some depois de ver</li>
+                <li>Post temporário no feed: some em 1 h, 6 h, 24 h ou 7 dias</li>
+                <li>Apagar mensagem para todos ou só para você</li>
+              </ul>
+            </div>
+            <div>
+              <h3>Editor de foto</h3>
+              <p class="quote">"Cobrir rosto" automático.</p>
+              <p>Pincel e figurinhas para editar, e o rosto coberto com um toque para manter a discrição.</p>
+            </div>
+          </div>
+          <div class="x-phones">
+            <figure class="x-phone">
+              <img src="chat.png" alt="Tela de chat privado do FireLove" />
+              <figcaption>Chat privado</figcaption>
+            </figure>
+            <figure class="x-phone">
+              <img src="ed_rosto.png" alt="Editor de foto com a opção Cobrir rosto" />
+              <figcaption>Editor com "Cobrir rosto"</figcaption>
+            </figure>
+          </div>
+        </section>
+
+        <section class="section" id="seguranca" data-nav="Segurança">
+          <div class="head">
+            <p class="head__eyebrow">Segurança e privacidade</p>
+            <h2>Só adultos verificados, e regras que valem para todos.</h2>
+          </div>
+          <div class="pair">
+            <div class="x-stack">
+              <ul class="checklist">
+                <li>
+                  <span class="checklist__item">Cadastro com CPF e data de nascimento <small>Somente 18+, um CPF por conta</small></span>
+                </li>
+                <li>
+                  <span class="checklist__item">CPF protegido <small>Visível só para você e a administração, mascarado (LGPD)</small></span>
+                </li>
+                <li>
+                  <span class="checklist__item">Marca d'água nas fotos <small>Com o @ do perfil e a logo, para desencorajar vazamentos</small></span>
+                </li>
+                <li>
+                  <span class="checklist__item">Marca d'água em fotos e vídeos <small>Logo do FireLove + @ de quem postou em cada foto e vídeo</small></span>
+                </li>
+                <li>
+                  <span class="checklist__item">Denúncia e banimento <small>Denúncia dentro do app; quem vazar conteúdo ou desrespeitar as regras tem a conta e o e-mail banidos</small></span>
+                </li>
+                <li>
+                  <span class="checklist__item">Proibido conteúdo com menores de idade</span>
+                </li>
+              </ul>
+              <div class="aside">
+                <h3>Com honestidade</h3>
+                <p class="fineprint">Nenhum app consegue impedir 100% que alguém fotografe a tela com outro celular. Por isso há marca d'água, denúncia e banimento.</p>
+              </div>
+            </div>
+            <div class="x-phones">
+              <figure class="x-phone">
+                <img src="ios_aviso.png" alt="Aviso do app de que capturas de tela são proibidas" />
+                <figcaption>Aviso de captura no iPhone</figcaption>
+              </figure>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" id="regras" data-nav="Regras">
+          <div class="head">
+            <p class="head__eyebrow">Regras do FireLove</p>
+            <h2>Regras: o que pode e o que não pode</h2>
+          </div>
+          <div class="pair">
+            <div class="x-rules">
+              <h3>✅ Pode</h3>
+              <ul class="checklist">
+                <li><span class="checklist__item">Perfil de casal ou de solteiro(a), com todas as pessoas do perfil maiores de 18 anos.</span></li>
+                <li><span class="checklist__item">Postar fotos e vídeos de vocês mesmos e escolher quem vê.</span></li>
+                <li><span class="checklist__item">Postar fotos e vídeos íntimos/explícitos de vocês mesmos, se todos que aparecem forem 18+ e concordarem (posts, chat e lives).</span></li>
+                <li><span class="checklist__item">Cobrir rosto, riscar ou colar figurinhas no editor antes de postar.</span></li>
+                <li><span class="checklist__item">Posts e mídias temporárias; curtir, comentar, seguir; chat e lives no Premium.</span></li>
+                <li><span class="checklist__item">Bloquear e denunciar; excluir a conta quando quiser.</span></li>
+              </ul>
+            </div>
+            <div class="x-rules">
+              <h3>❌ Não pode</h3>
+              <ul class="checklist">
+                <li><span class="checklist__item">Menores de 18 anos, em qualquer foto, vídeo, áudio, chat ou live, mesmo vestidos ou de rosto coberto.</span></li>
+                <li><span class="checklist__item">Postar pornô de outras pessoas, de sites ou baixado da internet.</span></li>
+                <li><span class="checklist__item">Conteúdo íntimo de alguém sem consentimento (crime, art. 218-C do Código Penal).</span></li>
+                <li><span class="checklist__item">Publicar imagens de outras pessoas sem autorização ou espalhar fora do app fotos, vídeos e conversas de outro perfil.</span></li>
+                <li><span class="checklist__item">Assédio, ofensa ou pressão; golpes, pedir dinheiro, códigos ou senhas.</span></li>
+                <li><span class="checklist__item">Perfil falso ou conta repetida (um CPF = uma conta).</span></li>
+              </ul>
+            </div>
+          </div>
+          <div class="aside x-rules">
+            <h3>⚖️ O que acontece</h3>
+            <ul>
+              <li>Qualquer perfil pode denunciar (perfil falso, foto imprópria, assédio, menor de idade, golpe, print ou vazamento, spam e outros). A administração analisa; denúncia de menor de idade tem prioridade.</li>
+              <li>A administração pode mandar aviso oficial ("FireLove Suporte"), bloquear o perfil temporariamente ou banir.</li>
+              <li>Banimento: a conta não entra mais, e o e-mail e o CPF ficam bloqueados — não dá para criar conta nova com eles.</li>
+              <li>Vazar conteúdo de outro perfil = banimento.</li>
+              <li>Prints: o FireLove não bloqueia print nem gravação de tela. Fotos e vídeos saem com a marca d'água (logo + @ de quem postou). Espalhar fora do app conteúdo de outro perfil sem autorização é proibido e, se denunciado, leva ao banimento.</li>
+              <li>O FireLove não filtra automaticamente números nem fotos (esses filtros vêm desligados): a segurança depende das denúncias e da administração. Cuidado ao passar telefone, endereço e dados pessoais.</li>
+            </ul>
+          </div>
+        </section>
+
+        <section class="section" id="planos" data-nav="Planos">
+          <div class="head">
+            <p class="head__eyebrow">Planos</p>
+            <h2>Comece grátis. O Premium é opcional e não renova sozinho.</h2>
+            <p class="head__sub">Pagamento por Pix, sem renovação automática e sem cartão.</p>
+          </div>
+          <div class="pair">
+            <div class="x-stack">
+              <div class="cards">
+                <div>
+                  <h3>Free <span class="pill">Grátis</span></h3>
+                  <ul>
+                    <li>Postar fotos</li>
+                    <li>Comentar e curtir</li>
+                    <li>Seguir perfis</li>
+                  </ul>
+                </div>
+                <div>
+                  <h3>Premium adiciona</h3>
+                  <ul>
+                    <li>Conversar no privado</li>
+                    <li>Postar vídeos</li>
+                    <li>Transmitir e assistir lives</li>
+                    <li>Ver quem segue e curte vocês</li>
+                    <li>Estrela dourada no nome</li>
+                  </ul>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <caption>Premium, pago por Pix</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Plano</th>
+                      <th scope="col">Preço</th>
+                      <th scope="col">Duração</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <th scope="row">Mensal</th>
+                      <td class="num">R$ 29,90</td>
+                      <td>30 dias</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Trimestral</th>
+                      <td class="num">R$ 74,90</td>
+                      <td>90 dias</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Semestral</th>
+                      <td class="num">R$ 99,90</td>
+                      <td>180 dias</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Anual</th>
+                      <td class="num">R$ 149,90</td>
+                      <td>365 dias</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div class="x-phones">
+              <figure class="x-phone">
+                <img src="planos.png" alt="Tela de planos do FireLove" />
+                <figcaption>Tela de planos no app</figcaption>
+              </figure>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" id="instalar" data-nav="Instalar">
+          <div class="head">
+            <p class="head__eyebrow">Como instalar</p>
+            <h2>Três passos no Android ou no iPhone.</h2>
+            <p class="head__sub">O app se atualiza sozinho.</p>
+          </div>
+          <div class="pair">
+            <div class="steps">
+              <article class="step">
+                <div class="step__intro">
+                  <p class="step__num">01</p>
+                  <p class="step__eyebrow">Android</p>
+                </div>
+                <div>
+                  <h3>Baixe o app oficial</h3>
+                  <ol>
+                    <li>Toque em <a class="link" href="FireLove.apk" target="_blank" rel="noopener">Baixar para Android</a>.</li>
+                    <li>Abra o arquivo baixado e permita "instalar apps desta fonte" se o celular pedir.</li>
+                    <li>Abra o FireLove e crie sua conta.</li>
+                  </ol>
+                </div>
+              </article>
+              <article class="step">
+                <div class="step__intro">
+                  <p class="step__num">02</p>
+                  <p class="step__eyebrow">iPhone</p>
+                </div>
+                <div>
+                  <h3>Adicione à Tela de Início</h3>
+                  <ol>
+                    <li>Abra <a class="link" href="https://firelove.com.br/app/" target="_blank" rel="noopener">firelove.com.br/app/</a> no Safari.</li>
+                    <li>Toque em Compartilhar › Adicionar à Tela de Início.</li>
+                    <li>Abra pelo ícone e crie sua conta.</li>
+                  </ol>
+                </div>
+              </article>
+            </div>
+            <div class="x-phones">
+              <figure class="x-phone">
+                <img src="login.png" alt="Tela de login do FireLove" />
+                <figcaption>Tela de entrada</figcaption>
+              </figure>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" id="faq" data-nav="Dúvidas">
+          <div class="head">
+            <p class="head__eyebrow">Perguntas frequentes</p>
+            <h2>O que as pessoas perguntam antes de instalar.</h2>
+          </div>
+          <div class="cards">
+            <div>
+              <h3>É grátis?</h3>
+              <p>Sim, a conta Free é grátis. O Premium é opcional.</p>
+            </div>
+            <div>
+              <h3>Preciso mostrar meu rosto?</h3>
+              <p>Não. Você pode cobrir o rosto com o editor.</p>
+            </div>
+            <div>
+              <h3>Por que pede CPF?</h3>
+              <p>Para garantir que todos são maiores de 18 e permitir banir quem quebra regras. O CPF fica protegido.</p>
+            </div>
+            <div>
+              <h3>O plano renova sozinho?</h3>
+              <p>Não.</p>
+            </div>
+            <div>
+              <h3>Tem na Play Store / App Store?</h3>
+              <p>Ainda não. Android pelo link oficial e iPhone pelo navegador.</p>
+            </div>
+          </div>
+          <div class="links">
+            <a class="btn" href="FireLove.apk" target="_blank" rel="noopener">Baixar para Android</a>
+            <a class="btn" href="https://firelove.com.br/app/" target="_blank" rel="noopener">Abrir no iPhone / navegador</a>
+          </div>
+        </section>
+
+        <section class="section" id="fl-coment" data-nav="Comentários">
+          <div class="head">
+            <p class="head__eyebrow">Comentários</p>
+            <h2>O que você achou do FireLove?</h2>
+            <p class="head__sub">Deixe sua opinião. Os comentários aparecem depois de aprovados pela administração.</p>
+          </div>
+          <div class="x-comments">
+            <div id="flc-form" class="x-form">
+              <label for="flc-nome">Nome</label>
+              <input id="flc-nome" name="nome" maxlength="40" autocomplete="name" required />
+              <label for="flc-texto">Comentário</label>
+              <textarea id="flc-texto" name="texto" maxlength="500" rows="4" required></textarea>
+              <div class="x-form-foot"><span id="flc-cont">0/500</span><button type="button" id="flc-btn" class="x-send">Enviar</button></div>
+              <p id="flc-msg" role="status" aria-live="polite"></p>
+            </div>
+            <div id="flc-lista"><p class="flc-vazio">Carregando comentários…</p></div>
+          </div>
+        </section>
+      </main>
+      <footer class="foot">
+        <p>FireLove © 2026 · Somente para maiores de 18 anos · Links oficiais: <a class="link" href="https://firelove.com.br/app/" target="_blank" rel="noopener">firelove.com.br/app/</a> e <a class="link" href="FireLove.apk" target="_blank" rel="noopener">firelove.com.br/FireLove.apk</a></p>
+        <nav aria-label="Voltar às seções" data-auto></nav>
+        <a class="badge" href="https://hark.com/" target="_blank" rel="noopener"><span class="hark-mark"></span><span>built by hark</span></a>
+      </footer>
+    </div>
+        <script id="fl-mascara">
+window.Filtro = window.Filtro || {};
+/* ===== 1.7.6: MÁSCARA (sempre ligada, independe do ADM): todo número vira "*" na hora =====
+   ESPELHO EXATO de public.fl_mascarar (sql/12_v176.sql). Regra:
+   a) keycap de dígito (dígito + FE0F opcional + U+20E3, ex. 1️⃣) -> um "*" (*️⃣ também vira "*": no teclado digitado aos pedaços o dígito já virou "*"; #️⃣ fica); cada caractere numérico Unicode
+      (Nd+Nl+No: 0-9, ０-９, ¹²³⁰-⁹ ₀-₉, ①..⑳ ❶ ⓪, 𝟗, Ⅻ, árabe etc. + 🔟; classe gerada por tools/numclass.py) -> "*".
+      UM dígito sozinho também ("tenho 2 filhos" -> "tenho * filhos"): sem exceção de tamanho.
+   b) palavras-número: tokens de letras latinas; pedaços seguidos (até 6) que juntos formam só palavras-número contam
+      ("no ve" = nove, "novedois" = 2). Sequência = blocos de palavras-número e/ou "*" (separados por qualquer coisa,
+      "e" no meio vale); soma >= 3 -> as letras da sequência viram "*" ("nove dois três", "um 9 8"). "um beijo",
+      "duas vezes", "vinte e nove" (2) ficam.
+   c) leet: token de até 3 letras só de O/o/l/I ENTRE dois blocos de "*" numa sequência com 3+ "*" -> "*" ("*O*l**").
+   O comprimento em unidades UTF-16 só muda em (a) com caracteres astrais/keycap; (b) e (c) preservam. */
+(function (root) {
+  var NUMC = '\\u{30}-\\u{39}\\u{B2}-\\u{B3}\\u{B9}\\u{BC}-\\u{BE}\\u{660}-\\u{669}\\u{6F0}-\\u{6F9}\\u{7C0}-\\u{7C9}\\u{966}-\\u{96F}\\u{9E6}-\\u{9EF}\\u{9F4}-\\u{9F9}\\u{A66}-\\u{A6F}\\u{AE6}-\\u{AEF}\\u{B66}-\\u{B6F}\\u{B72}-\\u{B77}\\u{BE6}-\\u{BF2}\\u{C66}-\\u{C6F}\\u{C78}-\\u{C7E}\\u{CE6}-\\u{CEF}\\u{D58}-\\u{D5E}\\u{D66}-\\u{D78}\\u{DE6}-\\u{DEF}\\u{E50}-\\u{E59}\\u{ED0}-\\u{ED9}\\u{F20}-\\u{F33}\\u{1040}-\\u{1049}\\u{1090}-\\u{1099}\\u{1369}-\\u{137C}\\u{16EE}-\\u{16F0}\\u{17E0}-\\u{17E9}\\u{17F0}-\\u{17F9}\\u{1810}-\\u{1819}\\u{1946}-\\u{194F}\\u{19D0}-\\u{19DA}\\u{1A80}-\\u{1A89}\\u{1A90}-\\u{1A99}\\u{1B50}-\\u{1B59}\\u{1BB0}-\\u{1BB9}\\u{1C40}-\\u{1C49}\\u{1C50}-\\u{1C59}\\u{2070}\\u{2074}-\\u{2079}\\u{2080}-\\u{2089}\\u{2150}-\\u{2182}\\u{2185}-\\u{2189}\\u{2460}-\\u{249B}\\u{24EA}-\\u{24FF}\\u{2776}-\\u{2793}\\u{2CFD}\\u{3007}\\u{3021}-\\u{3029}\\u{3038}-\\u{303A}\\u{3192}-\\u{3195}\\u{3220}-\\u{3229}\\u{3248}-\\u{324F}\\u{3251}-\\u{325F}\\u{3280}-\\u{3289}\\u{32B1}-\\u{32BF}\\u{A620}-\\u{A629}\\u{A6E6}-\\u{A6EF}\\u{A830}-\\u{A835}\\u{A8D0}-\\u{A8D9}\\u{A900}-\\u{A909}\\u{A9D0}-\\u{A9D9}\\u{A9F0}-\\u{A9F9}\\u{AA50}-\\u{AA59}\\u{ABF0}-\\u{ABF9}\\u{FF10}-\\u{FF19}\\u{10107}-\\u{10133}\\u{10140}-\\u{10178}\\u{1018A}-\\u{1018B}\\u{102E1}-\\u{102FB}\\u{10320}-\\u{10323}\\u{10341}\\u{1034A}\\u{103D1}-\\u{103D5}\\u{104A0}-\\u{104A9}\\u{10858}-\\u{1085F}\\u{10879}-\\u{1087F}\\u{108A7}-\\u{108AF}\\u{108FB}-\\u{108FF}\\u{10916}-\\u{1091B}\\u{109BC}-\\u{109BD}\\u{109C0}-\\u{109CF}\\u{109D2}-\\u{109FF}\\u{10A40}-\\u{10A48}\\u{10A7D}-\\u{10A7E}\\u{10A9D}-\\u{10A9F}\\u{10AEB}-\\u{10AEF}\\u{10B58}-\\u{10B5F}\\u{10B78}-\\u{10B7F}\\u{10BA9}-\\u{10BAF}\\u{10CFA}-\\u{10CFF}\\u{10D30}-\\u{10D39}\\u{10E60}-\\u{10E7E}\\u{10F1D}-\\u{10F26}\\u{10F51}-\\u{10F54}\\u{10FC5}-\\u{10FCB}\\u{11052}-\\u{1106F}\\u{110F0}-\\u{110F9}\\u{11136}-\\u{1113F}\\u{111D0}-\\u{111D9}\\u{111E1}-\\u{111F4}\\u{112F0}-\\u{112F9}\\u{11450}-\\u{11459}\\u{114D0}-\\u{114D9}\\u{11650}-\\u{11659}\\u{116C0}-\\u{116C9}\\u{11730}-\\u{1173B}\\u{118E0}-\\u{118F2}\\u{11950}-\\u{11959}\\u{11C50}-\\u{11C6C}\\u{11D50}-\\u{11D59}\\u{11DA0}-\\u{11DA9}\\u{11F50}-\\u{11F59}\\u{11FC0}-\\u{11FD4}\\u{12400}-\\u{1246E}\\u{16A60}-\\u{16A69}\\u{16AC0}-\\u{16AC9}\\u{16B50}-\\u{16B59}\\u{16B5B}-\\u{16B61}\\u{16E80}-\\u{16E96}\\u{1D2C0}-\\u{1D2D3}\\u{1D2E0}-\\u{1D2F3}\\u{1D360}-\\u{1D378}\\u{1D7CE}-\\u{1D7FF}\\u{1E140}-\\u{1E149}\\u{1E2F0}-\\u{1E2F9}\\u{1E4F0}-\\u{1E4F9}\\u{1E8C7}-\\u{1E8CF}\\u{1E950}-\\u{1E959}\\u{1EC71}-\\u{1ECAB}\\u{1ECAD}-\\u{1ECAF}\\u{1ECB1}-\\u{1ECB4}\\u{1ED01}-\\u{1ED2D}\\u{1ED2F}-\\u{1ED3D}\\u{1F100}-\\u{1F10C}\\u{1F51F}\\u{1FBF0}-\\u{1FBF9}';
+  var RX_KEY, RX_NUM;
+  try { RX_KEY = new RegExp('[' + NUMC + '*]\\uFE0F?\\u20E3', 'gu'); RX_NUM = new RegExp('[' + NUMC + ']', 'gu'); }
+  catch (e) { RX_KEY = /[0-9*]\uFE0F?\u20E3/g; RX_NUM = /[0-9\uFF10-\uFF19\u00B2\u00B3\u00B9\u2070-\u2079\u2080-\u2089\u2150-\u218B\u2460-\u24FF\u2776-\u2793\u3007]|\uD835[\uDFCE-\uDFFF]|\uD83D\uDD1F/g; }
+  var LET = /[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F\u0300-\u036F\uFF21-\uFF3A\uFF41-\uFF5A]/;
+  var DE = 'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇáàâãäéèêëíìîïóòôõöúùûüçÑñ', PARA = 'aaaaaeeeeiiiiooooouuuucaaaaaeeeeiiiiooooouuuucnn';
+  function norm(t) {
+    var o = '';
+    for (var i = 0; i < t.length; i++) {
+      var c = t[i], k = DE.indexOf(c), n = c.charCodeAt(0);
+      if (k >= 0) c = PARA[k];
+      else if (n >= 0xFF21 && n <= 0xFF3A) c = String.fromCharCode(n - 0xFF21 + 97);
+      else if (n >= 0xFF41 && n <= 0xFF5A) c = String.fromCharCode(n - 0xFF41 + 97);
+      else if (n >= 0x300 && n <= 0x36F) c = '';
+      o += c;
+    }
+    return o.toLowerCase();
+  }
+  var PAL = 'quatrocentos|seiscentos|setecentos|oitocentos|novecentos|quinhentos|trezentos|dezasseis|dezesseis|dezessete|cinquenta|duzentos|quarenta|catorze|quatorze|dezenove|noventa|sessenta|setenta|oitenta|dezoito|quatro|cinco|trinta|eleven|twelve|cento|treze|quinze|vinte|three|seven|eight|zero|dois|duas|tres|seis|meia|sete|oito|nove|onze|doze|four|five|nine|uma|dez|cem|mil|one|two|six|ten|um|e';
+  var RX_TODO = new RegExp('^(' + PAL + ')+$'), RX_UMA = new RegExp('(' + PAL + ')', 'g');
+  function nPal(s) { var m = s.match(RX_UMA) || [], n = 0; for (var i = 0; i < m.length; i++) if (m[i] !== 'e') n++; return n; }
+  function tokens(s) {   /* [{t:'L'|'S', a:início, b:fim(excl), n:norm}] */
+    var out = [], i = 0;
+    while (i < s.length) {
+      var c = s[i];
+      if (c === '*') { var a = i; while (i < s.length && s[i] === '*') i++; out.push({ t: 'S', a: a, b: i }); }
+      else if (LET.test(c)) { var b0 = i; while (i < s.length && LET.test(s[i])) i++; out.push({ t: 'L', a: b0, b: i, n: norm(s.slice(b0, i)) }); }
+      else i++;
+    }
+    return out;
+  }
+  function estrela(arr, a, b) { for (var i = a; i < b; i++) arr[i] = '*'; }
+  function mascarar(t) {
+    if (t == null) return t;
+    var s = String(t).replace(RX_KEY, '*').replace(RX_NUM, '*');
+    var tk = tokens(s), arr = s.split(''), blocos = [], i = 0, j, k;
+    /* blocos: S (count = nº de *), W (palavras-número, count), E ("e"), X (outra palavra) */
+    while (i < tk.length) {
+      if (tk[i].t === 'S') { blocos.push({ k: 'S', c: tk[i].b - tk[i].a, i0: i, i1: i }); i++; continue; }
+      var achou = -1, cnt = 0;
+      for (j = Math.min(i + 5, tk.length - 1); j >= i; j--) {
+        var ok = true, cc = '';
+        for (k = i; k <= j; k++) { if (tk[k].t !== 'L') { ok = false; break; } cc += tk[k].n; }
+        if (!ok) continue;
+        if (RX_TODO.test(cc)) { var np = nPal(cc); if (np > 0) { achou = j; cnt = np; break; } }
+      }
+      if (achou >= 0) { blocos.push({ k: 'W', c: cnt, i0: i, i1: achou }); i = achou + 1; }
+      else { blocos.push({ k: tk[i].n === 'e' ? 'E' : 'X', c: 0, i0: i, i1: i }); i++; }
+    }
+    var seq = [];
+    function fecha() {
+      while (seq.length && seq[seq.length - 1].k === 'E') seq.pop();
+      var soma = 0, temW = false;
+      seq.forEach(function (b) { soma += b.c; if (b.k === 'W') temW = true; });
+      if (soma >= 3 && temW) seq.forEach(function (b) { if (b.k !== 'S') for (var q = b.i0; q <= b.i1; q++) estrela(arr, tk[q].a, tk[q].b); });
+      seq = [];
+    }
+    blocos.forEach(function (b) {
+      if (b.k === 'X') fecha();
+      else if (b.k === 'E') { if (seq.length) seq.push(b); }
+      else seq.push(b);
+    });
+    fecha();
+    s = arr.join('');
+    /* leet O/o/l/I entre blocos de "*" */
+    tk = tokens(s);
+    function leet(x) { return x.t === 'L' && x.b - x.a <= 3 && /^[OolI]+$/.test(s.slice(x.a, x.b)); }
+    i = 0;
+    while (i < tk.length) {
+      if (tk[i].t !== 'S') { i++; continue; }
+      j = i; var est = tk[i].b - tk[i].a;
+      while (j + 2 < tk.length && leet(tk[j + 1]) && tk[j + 2].t === 'S') { j += 2; est += tk[j].b - tk[j].a; }
+      if (j > i && est >= 3) for (k = i + 1; k < j; k += 2) estrela(arr, tk[k].a, tk[k].b);
+      i = j + 1;
+    }
+    return arr.join('');
+  }
+  root.Filtro.mascarar = mascarar;
+  root.Filtro.MSG_MASCARA = 'Números não são permitidos no FireLove.';
+  /* campo que PRECISA de número: type email/password/number/tel/date..., inputmode numeric/decimal/tel, data-num, readonly */
+  function campoLivre(el) {
+    if (!el || el.readOnly || el.disabled || el.hasAttribute('data-num')) return false;
+    if (el.tagName === 'TEXTAREA') return true;
+    if (el.tagName !== 'INPUT') return false;
+    var ty = (el.getAttribute('type') || 'text').toLowerCase(), im = (el.getAttribute('inputmode') || '').toLowerCase();
+    if (ty !== 'text' && ty !== 'search') return false;
+    if (im === 'numeric' || im === 'decimal' || im === 'tel' || im === 'email') return false;
+    return true;
+  }
+  var ultAviso = 0;
+  function aplicar(el, ev) {
+    if (!campoLivre(el)) return;
+    if (ev && ev.isComposing) return;   /* teclados com composição (CJK): aplica no compositionend */
+    var v = el.value, m = mascarar(v);
+    if (m === v) return;
+    var foco = document.activeElement === el, p = null;
+    try { p = el.selectionEnd; } catch (e) {}
+    var np = (p == null) ? m.length : mascarar(v.slice(0, p)).length;
+    /* (b)/(c) olham o contexto: o prefixo mascarado pode ter outro tamanho só por (a); garante dentro do texto */
+    if (np > m.length) np = m.length;
+    el.value = m;
+    if (foco) try { el.setSelectionRange(np, np); } catch (e) {}
+    if (Date.now() - ultAviso > 15000) {
+      ultAviso = Date.now();
+      try { var av = root.flAvisoNumero || (typeof toast === 'function' ? toast : null); if (av) av(root.Filtro.MSG_MASCARA); } catch (e) {}
+    }
+    try { el.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}   /* contadores etc. veem o texto já mascarado */
+  }
+  var ligado = false;
+  /* liga no documento inteiro (só o app do casal chama; o painel do ADM não, por causa de preços/configs) */
+  root.Filtro.protegerCampos = function (doc) {
+    if (ligado) return; ligado = true; doc = doc || document;
+    var ocupado = false;
+    function h(ev) { if (ocupado) return; ocupado = true; try { aplicar(ev.target, ev); } finally { ocupado = false; } }
+    doc.addEventListener('input', h, true);
+    doc.addEventListener('compositionend', h, true);
+    doc.addEventListener('change', h, true);
+    doc.addEventListener('focusin', h, true);
+    doc.addEventListener('blur', h, true);
+  };
+  root.Filtro.campoLivre = campoLivre;
+})(typeof window !== 'undefined' ? window : globalThis);
+window.flAvisoNumero = function (m) { var e = document.getElementById('flc-msg'); if (e) { e.className = 'erro'; e.textContent = m; } };
+Filtro.protegerCampos(document);
+</script>
+    <script src="hark.js"></script>
+    <script>
+    (function () {
+      var URL = 'https://hwnekdayirfcndmuubue.supabase.co';
+      var KEY = 'sb_publishable_ZbLYWydA57hduQTabYAYaQ_W552-pgJ';
+      var H = { 'apikey': KEY, 'Content-Type': 'application/json' };
+      var $ = function (id) { return document.getElementById(id); };
+      function data(iso) {   // dd/mm/aaaa no fuso de quem está vendo
+        var d = new Date(iso); if (isNaN(d)) return '';
+        var p = function (n) { return (n < 10 ? '0' : '') + n; };
+        return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear();
+      }
+      function listar() {
+        fetch(URL + '/rest/v1/fl_site_comentarios_pub?select=id,nome,texto,created_at&order=created_at.desc&limit=50', { headers: H })
+          .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+          .then(function (l) {
+            var box = $('flc-lista'); box.innerHTML = '';
+            if (!l.length) { box.innerHTML = '<p class="flc-vazio">Seja o primeiro a comentar.</p>'; return; }
+            l.forEach(function (c) {   // textContent: nada do comentário vira HTML
+              var it = document.createElement('div'); it.className = 'flc-item';
+              var b = document.createElement('b'); b.textContent = c.nome;
+              var t = document.createElement('time'); t.dateTime = c.created_at; t.textContent = data(c.created_at);
+              var p = document.createElement('p'); p.textContent = c.texto;
+              it.appendChild(b); it.appendChild(t); it.appendChild(p); box.appendChild(it);
+            });
+          })
+          .catch(function () { $('flc-lista').innerHTML = '<p class="flc-vazio">Não foi possível carregar os comentários agora.</p>'; });
+      }
+      var tx = $('flc-texto');
+      tx.addEventListener('input', function () { $('flc-cont').textContent = tx.value.length + '/500'; });
+      // Sem <form>/submit: num iframe sandbox sem allow-forms o navegador bloqueia o envio de formulário.
+      $('flc-nome').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); enviar(); } });
+      $('flc-btn').addEventListener('click', enviar);
+      function enviar() {
+        var nome = Filtro.mascarar($('flc-nome').value.trim()), texto = Filtro.mascarar(tx.value.trim()), msg = $('flc-msg'), btn = $('flc-btn');
+        msg.className = '';
+        if (!nome || nome.length > 40) { msg.className = 'erro'; msg.textContent = 'Digite seu nome (até 40 caracteres).'; return; }
+        if (!texto || texto.length > 500) { msg.className = 'erro'; msg.textContent = 'Escreva um comentário (até 500 caracteres).'; return; }
+        btn.disabled = true; msg.textContent = 'Enviando…';
+        fetch(URL + '/rest/v1/rpc/fl_site_comentar', { method: 'POST', headers: H, body: JSON.stringify({ p_nome: nome, p_texto: texto }) })
+          .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); })
+          .then(function (x) {
+            if (x.ok) { msg.className = 'ok'; msg.textContent = 'Obrigado! Seu comentário aparece depois de aprovado.'; $('flc-nome').value = ''; tx.value = ''; $('flc-cont').textContent = '0/500'; }
+            else { msg.className = 'erro'; msg.textContent = String((x.j && x.j.message) || 'Não foi possível enviar. Tente de novo.').replace(/^FL_SITE:\s*/, ''); }
+          })
+          .catch(function () { msg.className = 'erro'; msg.textContent = 'Sem conexão. Tente de novo.'; })
+          .then(function () { btn.disabled = false; });
+      }
+      listar();
+    })();
+    </script>
+  </body>
+</html>
