@@ -11,7 +11,7 @@
 
   /* ================= ACESSO ================= */
   function telaAcesso() {
-    S.logado = false; document.body.classList.remove('comtabs');
+    S.logado = false; RENDER.tab = null; document.body.classList.remove('comtabs');
     app('<div class="hero"><div class="logo"><img src="icon-admin-192.png" class="logo-img" alt=""><h1>FireLove</h1><p>Painel do administrador</p></div><div class="card"><h3>Entrar</h3><label>E-mail</label><input id="ae" type="email" autocomplete="username"><label>Senha</label><input id="as" type="password" autocomplete="current-password"><button class="b" id="aok">Entrar</button><button class="lnk" id="aes" style="color:var(--c)">Esqueci / criar minha senha</button></div></div>');
     U.$('#aok').onclick = function () {
       carregando(true, 'Entrando...');
@@ -40,14 +40,27 @@
       });
     }).catch(function (e) { aviso(FL.erro(e)); telaAcesso(); });
   }
+  /* 1.8.7: redesenhar a MESMA aba (↻, alerta de pagamento/revisão/print, toque em notificação) não volta mais ao topo:
+     guarda a rolagem e a altura antigas e devolve a posição quando o conteúdo novo chega. */
+  var RENDER = { tab: null };
+  function guardarRolagem(mn, y, h) {
+    if (!y) return;
+    mn.style.minHeight = h + 'px'; window.scrollTo(0, y);
+    var fim = false, acabar = function () { if (fim) return; fim = true; ob.disconnect(); setTimeout(function () { if (!mn.isConnected) return; mn.style.minHeight = ''; }, 400); };
+    var ob = new MutationObserver(function () { if (!U.$('.vazio .spin', mn)) { window.scrollTo(0, Math.min(y, document.documentElement.scrollHeight)); acabar(); } });
+    ob.observe(mn, { childList: true }); setTimeout(acabar, 8000);
+  }
   function casca(titulo, corpo) {
+    var mesma = RENDER.tab === S.tab && U.$('#mn'), y0 = mesma ? window.scrollY : 0, h0 = mesma ? U.$('#mn').offsetHeight : 0;
+    RENDER.tab = S.tab;
     document.body.classList.add('comtabs');
     app('<header><h1>' + U.esc(titulo) + '</h1><button id="hr">↻</button></header><main id="mn">' + corpo + '</main><nav class="tabs rolar">' +
       ABAS.map(function (a) { return '<button data-aba="' + a[0] + '" class="' + (S.tab === a[0] ? 'on' : '') + '"><b>' + a[1] + '</b>' + a[2] + '</button>'; }).join('') + '</nav>');
     U.$$('[data-aba]').forEach(function (b) { b.onclick = function () { abrir(b.dataset.aba); }; });
     U.$('#hr').onclick = function () { abrir(S.tab); };
     window.FL_TELA = 'admin-' + S.tab;
-    return U.$('#mn');
+    var mn = U.$('#mn'); if (mesma) guardarRolagem(mn, y0, h0); else window.scrollTo(0, 0);
+    return mn;
   }
   function abrir(t) { S.tab = t; ({ inicio: abaInicio, casais: abaCasais, conteudo: abaConteudo, denuncias: abaDenuncias, seguranca: abaSeguranca, pagamentos: abaPagamentos, planos: abaPlanos, ajustes: abaAjustes }[t] || abaInicio)(); }
   function chips(lista, atual, attr) { return '<div class="wrap" style="margin-bottom:12px">' + lista.map(function (f) { return '<button class="chip' + (atual === f[0] ? ' on' : '') + '" data-' + attr + '="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '</div>'; }
@@ -65,33 +78,79 @@
   var nm = function (mp, id) { return id && mp[id] ? U.esc(mp[id].apelido) + FL.estrela(mp[id]) : '<i>conta excluída</i>'; };
 
   /* ================= INÍCIO ================= */
-  function abaInicio() {
-    var mn = casca('FireLove · Admin', carreg);
-    Promise.all([sb.rpc('fl_stats'), sb.from('fl_settings').select('*').eq('id', 1).single()]).then(function (rs) {
+  /* 1.8.7: a aba é desenhada UMA vez; depois só os números mudam no lugar (a cada 60 s com a aba na tela, ao voltar para o app e no ↻),
+     sem trocar os cards, sem piscar e sem mexer na rolagem. */
+  var INI = { timer: null, busy: false };
+  var INI_BOX = [['casais', 'perfis', 'casais:todos'], ['pendentes', 'aguardando aprovação', 'casais:pendente'], ['premium', 'Premium ativos', 'casais:premium'], ['bloqueados', 'bloqueados', 'casais:bloqueado'],
+    ['banidos', 'e-mails banidos', 'seguranca:banidos'], ['sem_cpf', 'sem CPF (pedido no próximo acesso)', 'casais:semcpf'], ['cpfs_banidos', 'CPFs banidos', 'seguranca:cpfs'],
+    ['pag_aguardando', 'pagamentos em aberto', 'pagamentos'], ['revisao', 'em revisão', 'conteudo:revisao'], ['denuncias_abertas', 'denúncias abertas', 'denuncias'], ['receita_mes', 'recebido no mês', '', 1], ['receita_total', 'recebido no total', '', 1],
+    ['posts', 'postagens', 'conteudo:posts'], ['comentarios', 'comentários', 'conteudo:comentarios'], ['lives_agora', 'lives agora', 'conteudo:lives'], ['curtidas', 'curtidas', ''], ['seguidores', 'seguidas', ''], ['mensagens', 'mensagens', '']];
+  function iniValor(s, b) { var v = s[b[0]]; return b[3] ? U.money(v || 0) : (v == null ? 0 : v); }
+  function iniTexto(el, v) { if (el && el.textContent !== String(v)) el.textContent = v; }
+  function buscarInicio() {
+    return Promise.all([sb.rpc('fl_stats'), sb.from('fl_settings').select('pix_chave').eq('id', 1).single(), contarSitePend().catch(function () { return 0; }), contarPrints7d().catch(function () { return null; })]).then(function (rs) {
       if (rs[0].error) throw rs[0].error;
-      var s = rs[0].data, c = rs[1].data || {};
-      var box = function (n, t, go) { return '<div class="card"' + (go ? ' data-go="' + go + '" style="cursor:pointer"' : '') + '><b>' + n + '</b><span class="mu sm">' + t + '</span></div>'; };
-      mn.innerHTML = (!c.pix_chave ? '<div class="banner e">⚠️ Cadastre sua chave PIX em Ajustes para os perfis poderem pagar.</div>' : '') +
-        '<div id="sitepend"></div>' +
-        (s.revisao ? '<div class="banner e" data-go="conteudo:revisao" style="cursor:pointer">🧒 ' + s.revisao + ' item(ns) antigos aguardando revisão — toque para revisar.</div>' : '') +
-        '<div class="stat">' + box(s.casais, 'perfis', 'casais:todos') + box(s.pendentes, 'aguardando aprovação', 'casais:pendente') + box(s.premium, 'Premium ativos', 'casais:premium') + box(s.bloqueados, 'bloqueados', 'casais:bloqueado') +
-        box(s.banidos, 'e-mails banidos', 'seguranca:banidos') + box(s.sem_cpf || 0, 'sem CPF (pedido no próximo acesso)', 'casais:semcpf') + box(s.cpfs_banidos || 0, 'CPFs banidos', 'seguranca:cpfs') +
-        box(s.pag_aguardando, 'pagamentos em aberto', 'pagamentos') + box(s.revisao || 0, 'em revisão', 'conteudo:revisao') + box(s.denuncias_abertas, 'denúncias abertas', 'denuncias') + box(U.money(s.receita_mes), 'recebido no mês', '') + box(U.money(s.receita_total), 'recebido no total', '') +
-        box(s.posts, 'postagens', 'conteudo:posts') + box(s.comentarios, 'comentários', 'conteudo:comentarios') + box(s.lives_agora, 'lives agora', 'conteudo:lives') + box(s.curtidas, 'curtidas', '') + box(s.seguidores, 'seguidas', '') + box(s.mensagens, 'mensagens', '') +
-        box(s.prints_7d, 'tentativas de print (7 dias)', 'seguranca:prints') + '<div class="card" data-go="seguranca:prints" style="cursor:pointer" id="prsplit"><span class="mu sm">prints 7 dias por plataforma…</span></div>' + box(s.filtro_7d, 'registros do filtro (7 dias)', 'seguranca:filtro') + '</div>' + cardSite() + cardComercial() + cardLinks();
+      return { s: rs[0].data || {}, c: rs[1].data || {}, site: rs[2], pr: rs[3] };
+    });
+  }
+  /* banners do topo: mudar a altura deles empurraria a tela; a rolagem é compensada pelo card que está no meio da tela */
+  function semPular(fn) {
+    var y = window.innerHeight / 2, el = document.elementFromPoint(window.innerWidth / 2, y), a = el && el.closest ? el.closest('.card,.banner') : null, t0 = a ? a.getBoundingClientRect().top : 0;
+    fn();
+    if (a && a.isConnected && window.scrollY > 0) { var d = a.getBoundingClientRect().top - t0; if (Math.abs(d) > 0.5) window.scrollBy(0, d); }
+  }
+  function iniBanners(mn, D) {
+    var html = function (id, h) { var d = U.$('#' + id, mn); if (d && d.dataset.h !== h) { d.dataset.h = h; d.innerHTML = h; } };
+    html('iniPix', !D.c.pix_chave ? '<div class="banner e">⚠️ Cadastre sua chave PIX em Ajustes para os perfis poderem pagar.</div>' : '');
+    html('sitepend', D.site ? '<div class="banner e" style="cursor:pointer">🌐 ' + D.site + ' comentário(s) do site aguardando aprovação — toque para ver.</div>' : '');
+    html('iniRev', D.s.revisao ? '<div class="banner e" style="cursor:pointer">🧒 ' + D.s.revisao + ' item(ns) antigos aguardando revisão — toque para revisar.</div>' : '');
+  }
+  function iniPrints(mn, k) {
+    var d = U.$('#prsplit', mn); if (!d || !k) return;
+    iniTexto(U.$('[data-pk="and"]', d), k.and); iniTexto(U.$('[data-pk="sus"]', d), k.sus);
+    var u = U.$('#prUnk', d); if (u) { u.hidden = !k.unk; iniTexto(U.$('[data-pk="unk"]', d), k.unk); }
+  }
+  function iniAtualizar(mn, D) {
+    semPular(function () {
+      iniBanners(mn, D);
+      INI_BOX.forEach(function (b) { iniTexto(U.$('[data-k="' + b[0] + '"]', mn), iniValor(D.s, b)); });
+      iniTexto(U.$('[data-k="prints_7d"]', mn), D.s.prints_7d || 0); iniTexto(U.$('[data-k="filtro_7d"]', mn), D.s.filtro_7d || 0);
+      iniPrints(mn, D.pr);
+    });
+  }
+  /* silencioso: só números (timer, volta ao app, ↻ na própria aba). Se a aba ainda não está desenhada, desenha. */
+  function atualizarInicio() {
+    var mn = U.$('#mn'); if (S.tab !== 'inicio' || !mn || !U.$('#iniStat', mn)) return Promise.resolve(false);
+    if (INI.busy) return Promise.resolve(false); INI.busy = true;
+    return buscarInicio().then(function (D) { if (S.tab === 'inicio' && U.$('#iniStat', mn)) iniAtualizar(mn, D); return true; }).catch(function () { return false; }).then(function (r) { INI.busy = false; return r; });
+  }
+  function vigiarInicio() {
+    if (INI.timer) return;
+    INI.timer = setInterval(function () { if (S.logado && S.tab === 'inicio' && !document.hidden && !document.querySelector('.mdl')) atualizarInicio(); }, 60000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && S.logado && S.tab === 'inicio') atualizarInicio(); });
+  }
+  function abaInicio() {
+    if (S.tab === 'inicio' && RENDER.tab === 'inicio' && U.$('#iniStat')) { atualizarInicio().then(function (ok) { if (ok) toast('Números atualizados.'); }); return; }
+    var mn = casca('FireLove · Admin', carreg);
+    vigiarInicio();
+    buscarInicio().then(function (D) {
+      var box = function (k, n, t, go) { return '<div class="card"' + (go ? ' data-go="' + go + '" style="cursor:pointer"' : '') + '><b data-k="' + k + '">' + n + '</b><span class="mu sm">' + t + '</span></div>'; };
+      mn.innerHTML = '<div id="iniPix"></div><div id="sitepend"></div><div id="iniRev" data-go="conteudo:revisao"></div>' +
+        '<div class="stat" id="iniStat">' + INI_BOX.map(function (b) { return box(b[0], iniValor(D.s, b), b[1], b[2]); }).join('') +
+        '<div class="card larga prints" data-go="seguranca:prints" style="cursor:pointer" id="prsplit">' +
+          '<div class="pr-top"><b data-k="prints_7d">' + (D.s.prints_7d || 0) + '</b><span class="mu sm">tentativas de print (7 dias)</span></div>' +
+          '<div class="pr-plats"><div class="plat2 and"><b data-pk="and">' + (D.pr ? D.pr.and : '…') + '</b><span>🛡️ Android<br>bloqueado</span></div>' +
+          '<div class="plat2 sus"><b data-pk="sus">' + (D.pr ? D.pr.sus : '…') + '</b><span>⚠️ iPhone/Web<br>suspeita (não confirmado)</span></div>' +
+          '<div class="plat2 unk" id="prUnk"' + (D.pr && D.pr.unk ? '' : ' hidden') + '><b data-pk="unk">' + (D.pr ? D.pr.unk : 0) + '</b><span>❔ plataforma<br>desconhecida</span></div></div>' +
+          '<div class="mu sm pr-nota">Histórico: desde a 1.8 print e gravação são liberados e o app não registra mais.</div></div>' +
+        '<div class="card larga filtro" data-go="seguranca:filtro" style="cursor:pointer"><b data-k="filtro_7d">' + (D.s.filtro_7d || 0) + '</b><span class="mu sm">registros do filtro (7 dias)</span></div>' +
+        '</div>' + cardSite() + cardComercial() + cardLinks();
+      iniBanners(mn, D);
       ligarLinks(mn); ligarComercial(mn); ligarSite(mn);
-      contarSitePend().then(function (n) {
-        var d = U.$('#sitepend', mn); if (!d || !n) return;
-        d.innerHTML = '<div class="banner e" style="cursor:pointer">🌐 ' + n + ' comentário(s) do site aguardando aprovação — toque para ver.</div>';
-        d.onclick = function () { S.conteudo = 'site'; S.siteF = 'pend'; abrir('conteudo'); };
-      }).catch(function () {});
-      contarPrints7d().then(function (k) {
-        var d = U.$('#prsplit', mn); if (!d) return;
-        d.innerHTML = '<div class="plat and">🛡️ ANDROID — BLOQUEADO: ' + k.and + '</div><div class="plat sus">⚠️ IPHONE/WEB — SUSPEITA (NÃO CONFIRMADO): ' + k.sus + '</div>' + (k.unk ? '<div class="plat unk">❔ PLATAFORMA DESCONHECIDA: ' + k.unk + '</div>' : '') + '<span class="mu sm">tentativas de print (7 dias)</span>';
-      }).catch(function () {});
+      U.$('#sitepend', mn).onclick = function () { if (!this.innerHTML) return; S.conteudo = 'site'; S.siteF = 'pend'; abrir('conteudo'); };
       U.$$('[data-go]', mn).forEach(function (d) {
         if (!d.dataset.go) return;
-        d.onclick = function () { var p = d.dataset.go.split(':'); if (p[0] === 'casais' && p[1]) S.filtroCasais = p[1]; if (p[0] === 'conteudo' && p[1]) S.conteudo = p[1]; if (p[0] === 'seguranca' && p[1]) S.seg = p[1]; abrir(p[0]); };
+        d.onclick = function () { if (d.id === 'iniRev' && !d.innerHTML) return; var p = d.dataset.go.split(':'); if (p[0] === 'casais' && p[1]) S.filtroCasais = p[1]; if (p[0] === 'conteudo' && p[1]) S.conteudo = p[1]; if (p[0] === 'seguranca' && p[1]) S.seg = p[1]; abrir(p[0]); };
       });
     }).catch(falha(mn));
   }
@@ -108,31 +167,64 @@
   var COM = { blob: null, url: null, name: '', type: '' };
   function cardComercial() {
     return '<div class="card" id="cCom" style="margin-top:12px"><b>🎬 Gerar comercial</b>' +
-      '<p class="mu sm" style="margin:6px 0 10px">Vídeo vertical (~1 min) do FireLove (segurança, privacidade, editor, lives) com os <b>planos e preços atuais</b> falados e na tela<span id="comPr"></span>, e os links is.gd/fireloveapp e is.gd/fireloveapk. Não mostra QR, chave nem nome do Pix. Grava em tempo real: deixe esta tela aberta até terminar.</p>' +
+      '<p class="mu sm" style="margin:6px 0 10px">Vídeo vertical (~1 min) do FireLove (segurança, privacidade, editor, lives) com os <b>planos e valores da aba Planos</b> falados e na tela<span id="comPr"></span>, e os links firelove.com.br/app (iPhone e PC) e firelove.com.br/FireLove.apk (Android). Não mostra QR, chave nem nome do Pix. Grava em tempo real: deixe esta tela aberta até terminar.</p>' +
+      '<div id="comPrecos" style="margin:0 0 12px;padding:10px;border:1px solid var(--bd);border-radius:12px"><span class="mu sm">Carregando os planos…</span></div>' +
       (NATIVE ? '<div class="banner i" style="margin-bottom:10px">📱 No app do ADM o Android não deixa salvar nem compartilhar vídeo. Para baixar ou mandar no WhatsApp, gere pelo navegador: toque em <b>🌐 Abrir no navegador</b> e entre com sua conta.</div>' : '') +
       '<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="s p" id="btnCom">🎬 Gerar comercial</button>' + (NATIVE ? '<button class="s" id="btnComNav">🌐 Abrir no navegador</button>' : '') + '</div>' +
       '<div id="comRun" style="display:none;margin-top:10px"><div style="height:10px;border-radius:6px;background:var(--bd);overflow:hidden"><i id="comBar" style="display:block;height:100%;width:0;background:var(--c);transition:width .3s"></i></div><div class="mu sm" id="comSt" style="margin-top:6px"></div></div>' +
       '<video id="comVid" controls playsinline preload="metadata" style="display:none;width:100%;max-height:70vh;margin-top:10px;border-radius:12px;background:#000"></video>' +
       '<div id="comActs" style="display:none;gap:6px;flex-wrap:wrap;margin-top:10px"><button class="s p" id="btnComDl">⬇️ Baixar vídeo</button><button class="s" id="btnComSh">↗️ Compartilhar</button><button class="s" id="btnComWa">💬 Enviar no WhatsApp</button></div></div>';
   }
+  /* O APK do ADM 1.8 (versionCode 4) não traz comercial.js embutido e o atualizador não baixava o arquivo (hash igual ao do índice embutido):
+     window.FLComercial ficava vazio. Se faltar, busca o mesmo arquivo publicado no GitHub Pages antes de desistir. */
+  var GER_P = null;
+  function carregarGerador() {
+    if (window.FLComercial) return Promise.resolve(window.FLComercial);
+    if (GER_P) return GER_P;
+    var urls = [FL_CFG.appUrl + 'comercial.js', 'https://cdn.jsdelivr.net/gh/aleborges103-prog/ManuDesk@main/extras/firelove/web/comercial.js'];
+    GER_P = urls.reduce(function (pr, u) {
+      return pr.then(function () {
+        if (window.FLComercial) return;
+        return new Promise(function (ok) { var sc = document.createElement('script'); sc.src = u + '?t=' + Math.floor(Date.now() / 6e4); sc.onload = sc.onerror = function () { ok(); }; document.head.appendChild(sc); });
+      });
+    }, Promise.resolve()).then(function () { GER_P = null; if (!window.FLComercial) throw new Error('O gerador não carregou (comercial.js). Confira a internet e toque em ↻.'); return window.FLComercial; });
+    return GER_P;
+  }
+  /* valores do comercial = os da aba 👑 Planos (fl_plans, ativos), lidos do servidor na hora de mostrar e de novo na hora de gerar */
+  function buscarPlanosCom() {
+    return sb.from('fl_plans').select('*').eq('ativo', true).order('ordem').then(function (r) { if (r.error) throw r.error; return r.data || []; });
+  }
+  function desenharValores(mn, plans) {
+    var box = U.$('#comPrecos', mn); if (!box) return;
+    box.innerHTML = '<b style="font-size:15px">💲 Valores que vão no vídeo</b>' +
+      (plans.length ? plans.map(function (p) { return '<div style="display:flex;justify-content:space-between;gap:8px;margin:6px 0"><span>' + U.esc(p.nome) + '</span><b>' + U.esc(U.money(p.preco)) + '</b></div>'; }).join('')
+        : '<div class="mu sm" style="margin:6px 0">Nenhum plano ativo.</div>') +
+      '<div class="mu sm" style="margin:4px 0 8px">São os valores da aba 👑 Planos (os mesmos cobrados no app). A voz fala até R$ 9.999,99.</div>' +
+      '<button class="s" id="btnComEditar">✏️ Editar valores</button>';
+    U.$('#btnComEditar', mn).onclick = function () { abrir('planos'); };
+  }
   function ligarComercial(mn) {
     var $ = function (id) { return U.$('#' + id, mn); };
+    buscarPlanosCom().then(function (pl) { desenharValores(mn, pl); }).catch(function (e) { var bx = $('comPrecos'); if (bx) bx.innerHTML = '<span class="mu sm">Não carreguei os planos: ' + U.esc(FL.erro(e)) + '</span>'; });
+    carregarGerador().catch(function () {});
     function show(msg, f) { var r = $('comRun'); if (!r) return; r.style.display = ''; $('comSt').textContent = msg; if (f != null) $('comBar').style.width = Math.round(clamp01(f) * 100) + '%'; }
     function clamp01(x) { return Math.max(0, Math.min(1, x)); }
     if ($('btnComNav')) $('btnComNav').onclick = function () { abrirUrl(FL_CFG.adminUrl + '#inicio'); };
     if (COM.blob) { var v0 = $('comVid'); v0.src = COM.url; v0.style.display = ''; $('comActs').style.display = 'flex'; }
     $('btnCom').onclick = function () {
       var b = this;
-      if (!window.FLComercial) return aviso('O gerador não carregou. Confira a internet e toque em ↻.');
-      if (!FLComercial.supported()) return aviso('Este aparelho/navegador não grava vídeo. Tente no Chrome (Android/PC) ou no Safari atualizado (iPhone).');
-      b.disabled = true; $('comActs').style.display = 'none'; show('Buscando os planos e preços atuais…', 0.02);
+      if (window.FLComercial && !FLComercial.supported()) return aviso('Este aparelho/navegador não grava vídeo. Tente no Chrome (Android/PC) ou no Safari atualizado (iPhone).');
+      b.disabled = true; $('comActs').style.display = 'none'; show('Buscando os planos e valores atuais…', 0.02);
       // iPhone/Safari: áudio e vídeo só tocam se forem destravados dentro do toque
       var AC = window.AudioContext || window.webkitAudioContext, ac = null, vid = document.createElement('video');
       try { ac = new AC(); ac.resume(); } catch (e) { ac = null; }
       try { vid.playsInline = true; vid.setAttribute('playsinline', ''); var pp = vid.play(); if (pp && pp.catch) pp.catch(function () {}); } catch (e) { }
-      sb.from('fl_plans').select('*').eq('ativo', true).order('ordem').then(function (r) {
-        if (r.error) throw r.error;
-        var plans = r.data || []; if (!plans.length) throw new Error('Nenhum plano ativo em Planos.');
+      carregarGerador().then(function () {
+        if (!FLComercial.supported()) throw new Error('Este aparelho/navegador não grava vídeo. Tente no Chrome (Android/PC) ou no Safari atualizado (iPhone).');
+        return buscarPlanosCom();   // sempre do servidor, na hora (sem cache)
+      }).then(function (plans) {
+        desenharValores(mn, plans);
+        if (!plans.length) throw new Error('Nenhum plano ativo em Planos.');
         var P = FLComercial.normPlans(plans); $('comPr').textContent = ' (' + P.map(function (p) { return p.name + ' ' + FLComercial.money(p.price); }).join(' · ') + ')';
         return FLComercial.generate({ plans: plans, audioContext: ac, video: vid, onProgress: function (m, f) { show(m, f); } });
       }).then(function (r) {
@@ -166,7 +258,7 @@
   }
 
   /* ================= SITE DO FIRELOVE (Página pública) ================= */
-  var SITE_URL = 'https://is.gd/firelovesite';   /* link do site: trocar só aqui */
+  var SITE_URL = 'https://firelove.com.br';   /* link do site (domínio do dono): trocar só aqui */
   var MSG_SITE = 'Conheça o FireLove 🔥 a rede social liberal para casais e solteiros +18. Veja como funciona e deixe seu comentário: ' + SITE_URL;
   function cardSite() {
     return '<div class="card" style="margin-top:12px"><b>🌐 Site do FireLove</b><div class="mu sm" style="word-break:break-all;margin-top:4px">' + U.esc(SITE_URL) + '</div>' +
@@ -358,7 +450,14 @@
     U.$('#pdd', m.el).onclick = function () { var v = U.$('#pdt', m.el).value; if (!v) return toast('Escolha a data.'); set(new Date(v + 'T23:59:59').toISOString(), 'Premium definido até ' + v.split('-').reverse().join('/') + '.'); };
     U.$('#prt', m.el).onclick = function () { dlg('Retirar o Premium de ' + c.apelido + '?', 'Retirar', true).then(function (ok) { if (ok) set(null, 'Premium retirado.'); }); };
   }
-  function midiaHTML(p) { return !p.midia ? '' : p.tipo === 'video' ? '<video data-video="' + U.esc(p.midia) + '" controls playsinline preload="metadata" class="pmid"></video>' : '<img class="pmid" data-foto="' + U.esc(p.midia) + '" data-ver="' + U.esc(p.midia) + '">'; }
+  /* 1.8.5: post com várias mídias -> o ADM vê TODOS os itens de uma vez (numerados), para moderar cada um */
+  function midiaHTML(p) {
+    var ms = FL.midiasDe(p);
+    if (ms.length > 1) return '<div class="adm-ms"><div class="mu sm">🖼️ ' + ms.length + ' fotos/vídeos nesta postagem (carrossel):</div>' + ms.map(function (x, k) { return '<div class="adm-mi"><span class="nk">' + (k + 1) + '/' + ms.length + '</span>' + (x.t === 'video' ? '<video data-video="' + U.esc(x.p) + '" controls playsinline preload="metadata"></video>' : '<img data-foto="' + U.esc(x.p) + '" data-ver="' + U.esc(x.p) + '">') + '</div>'; }).join('') + '</div>';
+    return midia1(p);
+  }
+  function arquivosPost(p) { return [p.midia, p.thumb].concat(FL.midiasDe(p).map(function (x) { return x.p; })); }
+  function midia1(p) { return !p.midia ? '' : p.tipo === 'video' ? '<video data-video="' + U.esc(p.midia) + '" controls playsinline preload="metadata" class="pmid"></video>' : '<img class="pmid" data-foto="' + U.esc(p.midia) + '" data-ver="' + U.esc(p.midia) + '">'; }
   function verCasal(c) {
     var m = modal(carreg, { titulo: c.apelido });
     Promise.all([sb.from('fl_posts').select('*').eq('user_id', c.id).order('created_at', { ascending: false }).limit(50), sb.rpc('fl_follow_info', { p_user: c.id })]).then(function (rs) {
@@ -377,7 +476,7 @@
   function apagarPost(p, depois) {
     dlg('Apagar esta postagem (e seus comentários)?', 'Apagar', true).then(function (ok) {
       if (!ok) return;
-      sb.from('fl_posts').delete().eq('id', p.id).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); FL.apagarArquivos([p.midia, p.thumb]); toast('Postagem apagada.'); depois(); });
+      sb.from('fl_posts').delete().eq('id', p.id).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); FL.apagarArquivos(arquivosPost(p)); toast('Postagem apagada.'); depois(); });
     });
   }
   /* Adicionar perfil (casal ou solteiro): cria o login com um cliente separado (não mexe na sessão do admin) e o perfil já aprovado */
@@ -537,7 +636,7 @@
             feito = sb.rpc('fl_admin_revisar', { p_tipo: t, p_id: id, p_aprovar: aprovar }).then(function (r) {
               if (r.error) throw r.error;
               if (x.revisao_orig) sb.storage.from('fl-revisao').remove([x.revisao_orig]).then(function () {}, function () {});
-              if (!aprovar) return FL.apagarArquivos([t === 'post' ? x.midia : x.foto]);
+              if (!aprovar) return FL.apagarArquivos(t === 'post' ? arquivosPost(x) : [x.foto]);
             });
           }
           feito.then(function () { toast(t === 'conta' ? (aprovar ? 'Conta liberada.' : 'Conta bloqueada (use Banir para bloquear o e-mail).') : aprovar ? 'Aprovada.' : 'Recusada e imagem apagada.'); abaConteudo(); }).catch(function (e) { aviso(FL.erro(e)); });
@@ -927,6 +1026,32 @@
     var t = FLNative.avisosToken(); FLNative.avisosDesativar();
     return t ? sb.rpc('fl_admin_device_revoke', { p_token: t }).then(function () {}, function () {}) : Promise.resolve();
   }
+  /* 1.8.6: avisos dos perfis (sino + celular). fl_settings.avisos_celular (popup/notificação do sistema), avisos_push (com o app
+     fechado, Web Push grátis via Edge Function fl-push) e avisos_off (tipos desligados para todos; cada perfil também escolhe os seus). */
+  var AV_TIPOS_ADM = [['mensagem', '💬 Mensagem nova no chat'], ['curtida', '❤️ Curtida em foto/vídeo/postagem'], ['comentario', '💭 Comentário na postagem'], ['curtida_com', '👍 Curtida no comentário'],
+    ['resposta', '↩️ Resposta a comentário'], ['mencao', '@ Marcação com @'], ['seguidor', '👥 Novo seguidor'], ['curtida_perfil', '💘 Curtida no perfil']];
+  function cardAvisosPerfis(c) {
+    var off = c.avisos_off || [];
+    return '<div class="card"><h3>🔔 Avisos para os perfis</h3><p class="mu sm">O sino 🔔 do app mostra mensagens, curtidas, comentários, respostas, marcações e novos seguidores (agrupados, sem repetir, nunca de quem está bloqueado). Cada perfil também liga/desliga os seus no sino › ⚙️ Ajustes.</p>' +
+      AV_TIPOS_ADM.map(function (t) { return '<label style="display:flex;color:var(--tx)"><input type="checkbox" data-avt="' + t[0] + '"' + (off.indexOf(t[0]) < 0 ? ' checked' : '') + '>' + t[1] + '</label>'; }).join('') +
+      '<label style="display:flex;color:var(--tx);margin-top:10px"><input type="checkbox" id="avcel"' + (c.avisos_celular !== false ? ' checked' : '') + '>Aviso na tela do celular/computador (notificação do sistema)</label>' +
+      '<label style="display:flex;color:var(--tx)"><input type="checkbox" id="avpush"' + (c.avisos_push !== false ? ' checked' : '') + '>Também com o app FECHADO (Web Push grátis)</label>' +
+      '<p class="mu sm">Funciona no Chrome/Edge/Firefox (Android e PC) e no iPhone com o FireLove na Tela de Início (iOS 16.4+), depois que o perfil toca em "Ativar avisos". No APK Android os avisos aparecem dentro do app (sino, contador, vibração); notificação na barra do Android pelo APK precisa de um APK novo.</p></div>';
+  }
+  function ligarAvisosPerfis(c) {
+    var salvar = function (campo, val, el, voltar) {
+      var o = {}; o[campo] = val;
+      sb.from('fl_settings').update(o).eq('id', 1).then(function (x) { if (x.error) { voltar(); return aviso(FL.erro(x.error)); } c[campo] = val; toast('Avisos atualizados.'); });
+    };
+    U.$$('[data-avt]').forEach(function (el) {
+      el.onchange = function () {
+        var off = (c.avisos_off || []).filter(function (x) { return x !== el.dataset.avt; }); if (!el.checked) off.push(el.dataset.avt);
+        salvar('avisos_off', off, el, function () { el.checked = !el.checked; });
+      };
+    });
+    U.$('#avcel').onchange = function () { var el = this; salvar('avisos_celular', el.checked, el, function () { el.checked = !el.checked; }); };
+    U.$('#avpush').onchange = function () { var el = this; salvar('avisos_push', el.checked, el, function () { el.checked = !el.checked; }); };
+  }
   function cardAvisos() {
     if (NATIVE && FLNative.avisosInfo) {
       var i = avisosInfo() || {};
@@ -956,19 +1081,21 @@
   }
 
   /* ================= PLANOS ================= */
+  /* "29,90", "1.234,56", "29.90" -> número (antes "29.90" virava 2990) */
+  function precoBR(t) { t = String(t || '').replace(/R\$|\s/g, ''); if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.'); else if (!/^\d+\.\d{1,2}$/.test(t)) t = t.replace(/\./g, ''); return /^\d+(\.\d{1,2})?$/.test(t) ? parseFloat(t) : NaN; }
   function abaPlanos() {
     var mn = casca('Planos', carreg);
     sb.from('fl_plans').select('*').order('ordem').then(function (r) {
       if (r.error) throw r.error;
       var l = r.data || [];
-      mn.innerHTML = '<div class="banner i">Os perfis veem só os planos ativos. Alterar preço não muda pedidos já gerados.</div>' + l.map(function (p) {
+      mn.innerHTML = '<div class="banner i">Os perfis veem só os planos ativos. Alterar preço não muda pedidos já gerados. Os valores salvos aqui são os que vão no 🎬 comercial.</div>' + l.map(function (p) {
         return '<div class="card" data-p="' + U.esc(p.id) + '"><div class="row"><div><label>Nome</label><input class="pn" value="' + U.esc(p.nome) + '"></div><div style="flex:0 0 90px"><label>Dias</label><input class="pd" type="number" value="' + p.dias + '"></div><div style="flex:0 0 110px"><label>Preço R$</label><input class="pp" inputmode="decimal" value="' + Number(p.preco).toFixed(2).replace('.', ',') + '"></div></div>' +
           '<div class="between" style="margin-top:10px"><label style="display:flex;margin:0;color:var(--tx)"><input type="checkbox" class="pa"' + (p.ativo ? ' checked' : '') + '>Ativo</label><div class="row" style="flex:0 0 auto"><button class="s r" data-del>Excluir</button><button class="s p" data-sv>Salvar</button></div></div></div>';
       }).join('') + '<button class="b b2" id="pnv">➕ Novo plano</button>';
       U.$$('[data-p]', mn).forEach(function (el) {
         var id = el.dataset.p;
         U.$('[data-sv]', el).onclick = function () {
-          var d = { nome: U.$('.pn', el).value.trim(), dias: parseInt(U.$('.pd', el).value, 10), preco: parseFloat(U.$('.pp', el).value.replace(/\./g, '').replace(',', '.')), ativo: U.$('.pa', el).checked };
+          var d = { nome: U.$('.pn', el).value.trim(), dias: parseInt(U.$('.pd', el).value, 10), preco: precoBR(U.$('.pp', el).value), ativo: U.$('.pa', el).checked };
           if (!d.nome || !(d.dias > 0) || !(d.preco > 0)) return aviso('Preencha nome, dias e preço.');
           sb.from('fl_plans').update(d).eq('id', id).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); toast('Plano salvo.'); abaPlanos(); });
         };
@@ -976,7 +1103,7 @@
       });
       U.$('#pnv').onclick = function () {
         perguntar('Novo plano', [{ id: 'n', rotulo: 'Nome (ex.: Semestral)' }, { id: 'd', rotulo: 'Dias', tipo: 'number' }, { id: 'p', rotulo: 'Preço R$ (ex.: 35,90)' }], 'Criar').then(function (v) {
-          if (!v) return; var d = { id: 'p' + Date.now().toString(36), nome: v.n.trim(), dias: parseInt(v.d, 10), preco: parseFloat(v.p.replace(/\./g, '').replace(',', '.')), ativo: true, ordem: l.length + 1 };
+          if (!v) return; var d = { id: 'p' + Date.now().toString(36), nome: v.n.trim(), dias: parseInt(v.d, 10), preco: precoBR(v.p), ativo: true, ordem: l.length + 1 };
           if (!d.nome || !(d.dias > 0) || !(d.preco > 0)) return aviso('Preencha nome, dias e preço.');
           sb.from('fl_plans').insert(d).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); abaPlanos(); });
         });
@@ -1003,8 +1130,9 @@
         '<label style="display:flex;color:var(--tx)"><input type="checkbox" id="ffot"' + (c.filtro_fotos ? ' checked' : '') + '>Filtro de fotos (números/crianças: borra números e estima idade em fotos, vídeos e lives; dúvida vai para Revisão)</label></div>' +
         '<div class="card"><h3>🔏 Marca d\'água</h3><label style="display:flex;color:var(--tx)"><input type="checkbox" id="mdg"' + (c.marca_dagua !== false ? ' checked' : '') + '>Marca d\'água nas fotos</label><p class="mu sm">Ligada: as fotos postadas no feed e enviadas no chat saem com "@perfil" grande na diagonal e "FireLove · is.gd/fireloveapp" no canto (gravado na própria foto, no aparelho, antes de enviar). Vídeos mostram o "@perfil" por cima no app (não fica gravado no arquivo). Vale para fotos novas.</p>' +
           '<label style="display:flex;color:var(--tx);margin-top:10px"><input type="checkbox" id="mesp"' + (c.marca_espectador === true ? ' checked' : '') + '>Marca de quem está vendo</label><p class="mu sm"><b>1.8: desligada por padrão (print e gravação de tela liberados).</b> Ligada: quando alguém vê foto, vídeo ou live de OUTRO perfil (feed, perfil, fotos, chat, temporária, tela cheia), o app mostra por cima o <b>@ de quem está vendo</b> + data/hora, repetido na diagonal e translúcido. Só na tela (não muda o arquivo); o dono vendo a própria mídia não vê. Qualquer print ou gravação mostra quem printou.</p></div>' +
+        cardAvisosPerfis(c) +
         '<div class="card"><h3>✅ Aprovação de novos perfis</h3><label style="display:flex;color:var(--tx)"><input type="checkbox" id="aa"' + (c.auto_aprovar ? ' checked' : '') + '>Aprovar automaticamente quem cadastrar CPF válido (18+)</label><p class="mu sm">Desligado: o casal fica "pendente" até você aprovar em Casais. Não há selfie nem reconhecimento facial.</p></div>' +
-        '<div class="card"><h3>🔴 Lives</h3><label>Máximo de espectadores por live</label><div class="row"><input id="lm" type="number" min="1" max="30" value="' + (c.live_max || 6) + '"><button class="s p" id="lms" style="flex:0 0 auto">Salvar</button></div><p class="mu sm">Sem servidor pago, cada espectador recebe o vídeo direto do celular de quem transmite. 1.8: a qualidade se ajusta sozinha ao número de espectadores e convidados (o envio total do celular fica perto de 3 Mbps). Até 6 fica bom em Wi-Fi/4G; 10–15 só com Wi-Fi bom e imagem menor; acima disso tende a travar. Padrão: 6. Com convidados ao vivo (até 4), cada um também envia para todos os espectadores.</p></div>' +
+        '<div class="card"><h3>🔴 Lives</h3><label>Máximo de espectadores por live</label><div class="row"><input id="lm" type="number" min="1" max="30" value="' + (c.live_max || 6) + '"><button class="s p" id="lms" style="flex:0 0 auto">Salvar</button></div><p class="mu sm">Sem servidor pago, cada espectador recebe o vídeo direto do celular de quem transmite. 1.8: a qualidade se ajusta sozinha ao número de espectadores e convidados (o envio total do celular fica perto de 3 Mbps). Até 6 fica bom em Wi-Fi/4G; 10–15 só com Wi-Fi bom e imagem menor; acima disso tende a travar. Padrão: 6. Com convidados ao vivo (até 4), cada um também envia para todos os espectadores.</p><label style="margin-top:12px">Servidor TURN (opcional, 1.8.6)</label><textarea id="lturn" rows="3" placeholder="[{&quot;urls&quot;:&quot;turn:…:3478&quot;,&quot;username&quot;:&quot;…&quot;,&quot;credential&quot;:&quot;…&quot;}]" style="font-family:monospace;font-size:12px">' + U.esc(c.live_ice ? JSON.stringify(c.live_ice) : '') + '</textarea><button class="s p" id="lturns">Salvar TURN</button><p class="mu sm">Sem TURN o vídeo vai direto entre os celulares (grátis). Em algumas redes 4G/5G e Wi-Fi de empresa a conexão direta é bloqueada e a live fica em "Conectando…". Um TURN repassa o vídeo nesses casos, mas não existe TURN público grátis sem conta: crie uma conta grátis num provedor (ex.: Metered, ExpressTURN ou Cloudflare) e cole aqui o que ele der. Vazio = desligado.</p></div>' +
         '<div class="card"><h3>🔐 Sua conta</h3><p class="mu">' + U.esc(S.user.email) + ' · FireLove ' + U.esc(FL_CFG.versao) + '</p><button class="b b2" id="ts">Trocar senha</button><button class="b b3" id="sa">Sair</button></div></div>';
       U.$('#psv').onclick = function () {
         var t = U.$('#pt').value, k, n = U.$('#pn').value.trim(), ci = U.$('#pc').value.trim();
@@ -1028,6 +1156,12 @@
       ligarCardAvisos();
       U.$('#aa').onchange = function () { sb.from('fl_settings').update({ auto_aprovar: U.$('#aa').checked }).eq('id', 1).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); toast('Salvo.'); }); };
       var salvarFiltro = function (campo, el) { var d = {}; d[campo] = el.checked; sb.from('fl_settings').update(d).eq('id', 1).then(function (x) { if (x.error) { el.checked = !el.checked; return aviso(FL.erro(x.error)); } FL.filtros[campo === 'filtro_numeros' ? 'numeros' : 'fotos'] = el.checked; toast(el.checked ? 'Filtro ligado.' : 'Filtro desligado.'); }); };
+      ligarAvisosPerfis(c);   /* 1.8.6 */
+      U.$('#lturns').onclick = function () {
+        var t = U.$('#lturn').value.trim(), v = null;
+        if (t) { try { v = JSON.parse(t); if (!Array.isArray(v)) v = [v]; if (!v.every(function (x) { return x && x.urls; })) throw 0; } catch (e) { return aviso('Formato inválido. Use: [{"urls":"turn:servidor:3478","username":"…","credential":"…"}]'); } }
+        sb.from('fl_settings').update({ live_ice: v }).eq('id', 1).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); toast(v ? 'TURN salvo: vale para as próximas lives.' : 'TURN desligado.'); });
+      };
       U.$('#mesp').onchange = function () { var el = U.$('#mesp'); sb.from('fl_settings').update({ marca_espectador: el.checked }).eq('id', 1).then(function (x) { if (x.error) { el.checked = !el.checked; return aviso(FL.erro(x.error)); } toast(el.checked ? 'Marca de quem está vendo ligada.' : 'Marca de quem está vendo desligada.'); }); };
       U.$('#mdg').onchange = function () { var el = U.$('#mdg'); sb.from('fl_settings').update({ marca_dagua: el.checked }).eq('id', 1).then(function (x) { if (x.error) { el.checked = !el.checked; return aviso(FL.erro(x.error)); } toast(el.checked ? 'Marca d\'água ligada.' : 'Marca d\'água desligada.'); }); };
       U.$('#fnum').onchange = function () { salvarFiltro('filtro_numeros', U.$('#fnum')); };
