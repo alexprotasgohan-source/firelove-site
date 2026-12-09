@@ -1,0 +1,1060 @@
+/* FireLove — Painel do administrador (APK Android e web/iPhone). Só contas em fl_admins. */
+(function () {
+  var sb = FL.init('admin');
+  var S = { tab: /^#(inicio|casais|conteudo|denuncias|seguranca|pagamentos|planos|ajustes)$/.test(location.hash) ? location.hash.slice(1) : 'inicio', filtroCasais: 'todos', busca: '', filtroPag: 'abertos', filtroDen: 'aberta', conteudo: 'posts', seg: 'prints', emails: {} };
+  var root = document.createElement('div'); root.id = 'root'; document.body.appendChild(root);
+  var app = function (h) { root.innerHTML = h; };
+  var ABAS = [['inicio', '📊', 'Início'], ['casais', '💞', 'Perfis'], ['conteudo', '📰', 'Conteúdo'], ['denuncias', '⚠️', 'Denúncias'], ['seguranca', '🛡️', 'Segurança'], ['pagamentos', '💰', 'Pagam.'], ['planos', '👑', 'Planos'], ['ajustes', '⚙️', 'Ajustes']];
+  window.voltarTela = function () { if (S.tab !== 'inicio' && S.logado) { abrir('inicio'); return true; } return false; };
+  var carreg = '<div class="vazio"><span class="spin"></span></div>';
+  var falha = function (mn) { return function (e) { if (mn) mn.innerHTML = '<div class="vazio">' + U.esc(FL.erro(e)) + '</div>'; }; };
+
+  /* ================= ACESSO ================= */
+  function telaAcesso() {
+    S.logado = false; document.body.classList.remove('comtabs');
+    app('<div class="hero"><div class="logo"><img src="icon-admin-192.png" class="logo-img" alt=""><h1>FireLove</h1><p>Painel do administrador</p></div><div class="card"><h3>Entrar</h3><label>E-mail</label><input id="ae" type="email" autocomplete="username"><label>Senha</label><input id="as" type="password" autocomplete="current-password"><button class="b" id="aok">Entrar</button><button class="lnk" id="aes" style="color:var(--c)">Esqueci / criar minha senha</button></div></div>');
+    U.$('#aok').onclick = function () {
+      carregando(true, 'Entrando...');
+      sb.auth.signInWithPassword({ email: U.$('#ae').value.trim(), password: U.$('#as').value }).then(function (r) {
+        if (r.error) throw r.error; carregando(false); entrarPainel();
+      }).catch(function (x) { carregando(false); aviso(FL.erro(x)); });
+    };
+    U.$('#as').onkeydown = function (ev) { if (ev.key === 'Enter') U.$('#aok').click(); };
+    U.$('#aes').onclick = function () {
+      var e = U.$('#ae').value.trim(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return aviso('Digite seu e-mail de administrador no campo E-mail.');
+      var destino = location.protocol === 'https:' && !/firelove\.local/.test(location.host) ? location.href.split('#')[0].split('?')[0] : FL_CFG.adminUrl;
+      sb.auth.resetPasswordForEmail(e, { redirectTo: destino }).then(function (r) {
+        if (r.error) return aviso(FL.erro(r.error));
+        aviso('Enviamos um link para ' + e + '. Abra o e-mail NESTE aparelho, toque no link e crie sua senha. (Veja também o Spam.)');
+      });
+    };
+  }
+  function entrarPainel() {
+    sb.auth.getSession().then(function (r) {
+      var s = r.data && r.data.session; if (!s) return telaAcesso();
+      S.user = s.user; sb._uid = s.user.id;
+      return sb.rpc('fl_is_admin').then(function (x) {
+        if (x.data !== true) { sb.auth.signOut(); aviso('Esta conta não é de administrador.'); return telaAcesso(); }
+        S.logado = true; vigiarPagamentos(); ativarAvisosAparelho(); vigiarSite();
+        return sb.from('fl_settings').select('filtro_numeros,filtro_fotos').eq('id', 1).maybeSingle().then(function (c) { FL.setFiltros(c.data); }, function () {}).then(function () { abrir(S.tab); });
+      });
+    }).catch(function (e) { aviso(FL.erro(e)); telaAcesso(); });
+  }
+  function casca(titulo, corpo) {
+    document.body.classList.add('comtabs');
+    app('<header><h1>' + U.esc(titulo) + '</h1><button id="hr">↻</button></header><main id="mn">' + corpo + '</main><nav class="tabs rolar">' +
+      ABAS.map(function (a) { return '<button data-aba="' + a[0] + '" class="' + (S.tab === a[0] ? 'on' : '') + '"><b>' + a[1] + '</b>' + a[2] + '</button>'; }).join('') + '</nav>');
+    U.$$('[data-aba]').forEach(function (b) { b.onclick = function () { abrir(b.dataset.aba); }; });
+    U.$('#hr').onclick = function () { abrir(S.tab); };
+    window.FL_TELA = 'admin-' + S.tab;
+    return U.$('#mn');
+  }
+  function abrir(t) { S.tab = t; ({ inicio: abaInicio, casais: abaCasais, conteudo: abaConteudo, denuncias: abaDenuncias, seguranca: abaSeguranca, pagamentos: abaPagamentos, planos: abaPlanos, ajustes: abaAjustes }[t] || abaInicio)(); }
+  function chips(lista, atual, attr) { return '<div class="wrap" style="margin-bottom:12px">' + lista.map(function (f) { return '<button class="chip' + (atual === f[0] ? ' on' : '') + '" data-' + attr + '="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '</div>'; }
+  /* mapa id -> perfil (+e-mail) */
+  function perfis(ids) {
+    ids = ids.filter(function (v, i, a) { return v && a.indexOf(v) === i; });
+    if (!ids.length) return Promise.resolve({});
+    return Promise.all([sb.from('fl_profiles').select('*').in('id', ids), sb.from('fl_accounts').select('id,email').in('id', ids)]).then(function (rs) {
+      var mp = {}; (rs[1].data || []).forEach(function (a) { S.emails[a.id] = a.email; });
+      (rs[0].data || []).forEach(function (c) { c.email = S.emails[c.id]; mp[c.id] = c; });
+      ids.forEach(function (id) { if (!mp[id] && S.emails[id]) mp[id] = { id: id, apelido: '(sem perfil)', email: S.emails[id], fotos: [], desejos: [], procurando: [] }; });
+      return mp;
+    });
+  }
+  var nm = function (mp, id) { return id && mp[id] ? U.esc(mp[id].apelido) + FL.estrela(mp[id]) : '<i>conta excluída</i>'; };
+
+  /* ================= INÍCIO ================= */
+  function abaInicio() {
+    var mn = casca('FireLove · Admin', carreg);
+    Promise.all([sb.rpc('fl_stats'), sb.from('fl_settings').select('*').eq('id', 1).single()]).then(function (rs) {
+      if (rs[0].error) throw rs[0].error;
+      var s = rs[0].data, c = rs[1].data || {};
+      var box = function (n, t, go) { return '<div class="card"' + (go ? ' data-go="' + go + '" style="cursor:pointer"' : '') + '><b>' + n + '</b><span class="mu sm">' + t + '</span></div>'; };
+      mn.innerHTML = (!c.pix_chave ? '<div class="banner e">⚠️ Cadastre sua chave PIX em Ajustes para os perfis poderem pagar.</div>' : '') +
+        '<div id="sitepend"></div>' +
+        (s.revisao ? '<div class="banner e" data-go="conteudo:revisao" style="cursor:pointer">🧒 ' + s.revisao + ' item(ns) antigos aguardando revisão — toque para revisar.</div>' : '') +
+        '<div class="stat">' + box(s.casais, 'perfis', 'casais:todos') + box(s.pendentes, 'aguardando aprovação', 'casais:pendente') + box(s.premium, 'Premium ativos', 'casais:premium') + box(s.bloqueados, 'bloqueados', 'casais:bloqueado') +
+        box(s.banidos, 'e-mails banidos', 'seguranca:banidos') + box(s.sem_cpf || 0, 'sem CPF (pedido no próximo acesso)', 'casais:semcpf') + box(s.cpfs_banidos || 0, 'CPFs banidos', 'seguranca:cpfs') +
+        box(s.pag_aguardando, 'pagamentos em aberto', 'pagamentos') + box(s.revisao || 0, 'em revisão', 'conteudo:revisao') + box(s.denuncias_abertas, 'denúncias abertas', 'denuncias') + box(U.money(s.receita_mes), 'recebido no mês', '') + box(U.money(s.receita_total), 'recebido no total', '') +
+        box(s.posts, 'postagens', 'conteudo:posts') + box(s.comentarios, 'comentários', 'conteudo:comentarios') + box(s.lives_agora, 'lives agora', 'conteudo:lives') + box(s.curtidas, 'curtidas', '') + box(s.seguidores, 'seguidas', '') + box(s.mensagens, 'mensagens', '') +
+        box(s.prints_7d, 'tentativas de print (7 dias)', 'seguranca:prints') + '<div class="card" data-go="seguranca:prints" style="cursor:pointer" id="prsplit"><span class="mu sm">prints 7 dias por plataforma…</span></div>' + box(s.filtro_7d, 'registros do filtro (7 dias)', 'seguranca:filtro') + '</div>' + cardSite() + cardComercial() + cardLinks();
+      ligarLinks(mn); ligarComercial(mn); ligarSite(mn);
+      contarSitePend().then(function (n) {
+        var d = U.$('#sitepend', mn); if (!d || !n) return;
+        d.innerHTML = '<div class="banner e" style="cursor:pointer">🌐 ' + n + ' comentário(s) do site aguardando aprovação — toque para ver.</div>';
+        d.onclick = function () { S.conteudo = 'site'; S.siteF = 'pend'; abrir('conteudo'); };
+      }).catch(function () {});
+      contarPrints7d().then(function (k) {
+        var d = U.$('#prsplit', mn); if (!d) return;
+        d.innerHTML = '<div class="plat and">🛡️ ANDROID — BLOQUEADO: ' + k.and + '</div><div class="plat sus">⚠️ IPHONE/WEB — SUSPEITA (NÃO CONFIRMADO): ' + k.sus + '</div>' + (k.unk ? '<div class="plat unk">❔ PLATAFORMA DESCONHECIDA: ' + k.unk + '</div>' : '') + '<span class="mu sm">tentativas de print (7 dias)</span>';
+      }).catch(function () {});
+      U.$$('[data-go]', mn).forEach(function (d) {
+        if (!d.dataset.go) return;
+        d.onclick = function () { var p = d.dataset.go.split(':'); if (p[0] === 'casais' && p[1]) S.filtroCasais = p[1]; if (p[0] === 'conteudo' && p[1]) S.conteudo = p[1]; if (p[0] === 'seguranca' && p[1]) S.seg = p[1]; abrir(p[0]); };
+      });
+    }).catch(falha(mn));
+  }
+
+  function contarPrints7d() {
+    return sb.from('fl_screen_events').select('plataforma').gt('created_at', new Date(Date.now() - 7 * 864e5).toISOString()).limit(5000).then(function (r) {
+      if (r.error) throw r.error; var k = { and: 0, sus: 0, unk: 0 };
+      (r.data || []).forEach(function (x) { k[FL.rotuloPlataforma(x.plataforma).cls]++; });
+      return k;
+    });
+  }
+
+  /* ================= GERAR COMERCIAL (base pronta + final com os planos/preços do banco; grava no aparelho) ================= */
+  var COM = { blob: null, url: null, name: '', type: '' };
+  function cardComercial() {
+    return '<div class="card" id="cCom" style="margin-top:12px"><b>🎬 Gerar comercial</b>' +
+      '<p class="mu sm" style="margin:6px 0 10px">Vídeo vertical (~1 min) do FireLove (segurança, privacidade, editor, lives) com os <b>planos e preços atuais</b> falados e na tela<span id="comPr"></span>, e os links is.gd/fireloveapp e is.gd/fireloveapk. Não mostra QR, chave nem nome do Pix. Grava em tempo real: deixe esta tela aberta até terminar.</p>' +
+      (NATIVE ? '<div class="banner i" style="margin-bottom:10px">📱 No app do ADM o Android não deixa salvar nem compartilhar vídeo. Para baixar ou mandar no WhatsApp, gere pelo navegador: toque em <b>🌐 Abrir no navegador</b> e entre com sua conta.</div>' : '') +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="s p" id="btnCom">🎬 Gerar comercial</button>' + (NATIVE ? '<button class="s" id="btnComNav">🌐 Abrir no navegador</button>' : '') + '</div>' +
+      '<div id="comRun" style="display:none;margin-top:10px"><div style="height:10px;border-radius:6px;background:var(--bd);overflow:hidden"><i id="comBar" style="display:block;height:100%;width:0;background:var(--c);transition:width .3s"></i></div><div class="mu sm" id="comSt" style="margin-top:6px"></div></div>' +
+      '<video id="comVid" controls playsinline preload="metadata" style="display:none;width:100%;max-height:70vh;margin-top:10px;border-radius:12px;background:#000"></video>' +
+      '<div id="comActs" style="display:none;gap:6px;flex-wrap:wrap;margin-top:10px"><button class="s p" id="btnComDl">⬇️ Baixar vídeo</button><button class="s" id="btnComSh">↗️ Compartilhar</button><button class="s" id="btnComWa">💬 Enviar no WhatsApp</button></div></div>';
+  }
+  function ligarComercial(mn) {
+    var $ = function (id) { return U.$('#' + id, mn); };
+    function show(msg, f) { var r = $('comRun'); if (!r) return; r.style.display = ''; $('comSt').textContent = msg; if (f != null) $('comBar').style.width = Math.round(clamp01(f) * 100) + '%'; }
+    function clamp01(x) { return Math.max(0, Math.min(1, x)); }
+    if ($('btnComNav')) $('btnComNav').onclick = function () { abrirUrl(FL_CFG.adminUrl + '#inicio'); };
+    if (COM.blob) { var v0 = $('comVid'); v0.src = COM.url; v0.style.display = ''; $('comActs').style.display = 'flex'; }
+    $('btnCom').onclick = function () {
+      var b = this;
+      if (!window.FLComercial) return aviso('O gerador não carregou. Confira a internet e toque em ↻.');
+      if (!FLComercial.supported()) return aviso('Este aparelho/navegador não grava vídeo. Tente no Chrome (Android/PC) ou no Safari atualizado (iPhone).');
+      b.disabled = true; $('comActs').style.display = 'none'; show('Buscando os planos e preços atuais…', 0.02);
+      // iPhone/Safari: áudio e vídeo só tocam se forem destravados dentro do toque
+      var AC = window.AudioContext || window.webkitAudioContext, ac = null, vid = document.createElement('video');
+      try { ac = new AC(); ac.resume(); } catch (e) { ac = null; }
+      try { vid.playsInline = true; vid.setAttribute('playsinline', ''); var pp = vid.play(); if (pp && pp.catch) pp.catch(function () {}); } catch (e) { }
+      sb.from('fl_plans').select('*').eq('ativo', true).order('ordem').then(function (r) {
+        if (r.error) throw r.error;
+        var plans = r.data || []; if (!plans.length) throw new Error('Nenhum plano ativo em Planos.');
+        var P = FLComercial.normPlans(plans); $('comPr').textContent = ' (' + P.map(function (p) { return p.name + ' ' + FLComercial.money(p.price); }).join(' · ') + ')';
+        return FLComercial.generate({ plans: plans, audioContext: ac, video: vid, onProgress: function (m, f) { show(m, f); } });
+      }).then(function (r) {
+        if (COM.url) URL.revokeObjectURL(COM.url);
+        var d = new Date(), z = function (n) { return ('0' + n).slice(-2); }, stamp = d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '-' + z(d.getHours()) + z(d.getMinutes());
+        COM = { blob: r.blob, url: URL.createObjectURL(r.blob), name: 'comercial-firelove-' + stamp + '.' + r.ext, type: r.type, ext: r.ext };
+        window.FL_LAST_COMERCIAL = { blob: r.blob, type: r.type, ext: r.ext, mime: r.mime, duration: r.duration, spoken: r.schedule.spoken, plans: r.schedule.plans, subs: r.schedule.subs, width: r.width, height: r.height };
+        var v = $('comVid'); if (v) { v.src = COM.url; v.style.display = ''; $('comActs').style.display = 'flex'; }
+        show('Pronto! ' + Math.round(r.duration) + ' s · ' + r.ext.toUpperCase() + ' · ' + (r.blob.size / 1048576).toFixed(1) + ' MB', 1);
+      }).catch(function (e) { show('Não deu: ' + FL.erro(e), 0); }).then(function () { b.disabled = false; });
+    };
+    function nativo() { aviso('No app do ADM o Android não deixa salvar nem compartilhar vídeo. Toque em 🌐 Abrir no navegador, entre com sua conta e gere o comercial lá: no navegador o vídeo pode ser baixado e enviado no WhatsApp.'); }
+    function baixar() {
+      if (NATIVE) return nativo();
+      var a = document.createElement('a'); a.href = COM.url; a.download = COM.name; document.body.appendChild(a); a.click(); a.remove(); toast('Baixando ' + COM.name);
+    }
+    function arquivo() { try { return new File([COM.blob], COM.name, { type: COM.type }); } catch (e) { return null; } }
+    $('btnComDl').onclick = function () { if (NATIVE) return nativo(); if (COM.blob) baixar(); };
+    $('btnComSh').onclick = function () {
+      if (NATIVE) return nativo(); if (!COM.blob) return;
+      var f = arquivo();
+      if (f && navigator.canShare && navigator.canShare({ files: [f] })) return navigator.share({ files: [f], title: 'FireLove' }).catch(function () {});
+      toast('Este navegador não compartilha arquivos: baixando o vídeo.'); baixar();
+    };
+    $('btnComWa').onclick = function () {
+      if (NATIVE) return nativo(); if (!COM.blob) return;
+      var f = arquivo();
+      if (f && navigator.canShare && navigator.canShare({ files: [f] })) return navigator.share({ files: [f], title: 'FireLove', text: MSG_DIV }).catch(function () {});
+      baixar(); setTimeout(function () { aviso('O vídeo foi baixado. Agora vamos abrir o WhatsApp com a mensagem: anexe o vídeo baixado (📎 › Galeria/Arquivos).').then(function () { abrirUrl('https://wa.me/?text=' + encodeURIComponent(MSG_DIV)); }); }, 600);
+    };
+  }
+
+  /* ================= SITE DO FIRELOVE (Página pública) ================= */
+  var SITE_URL = 'https://is.gd/firelovesite';   /* link do site: trocar só aqui */
+  var MSG_SITE = 'Conheça o FireLove 🔥 a rede social liberal para casais e solteiros +18. Veja como funciona e deixe seu comentário: ' + SITE_URL;
+  function cardSite() {
+    return '<div class="card" style="margin-top:12px"><b>🌐 Site do FireLove</b><div class="mu sm" style="word-break:break-all;margin-top:4px">' + U.esc(SITE_URL) + '</div>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="s" id="stcp">📋 Copiar link</button><button class="s" id="stsh">↗️ Compartilhar</button>' +
+      '<button class="s p" id="stwa">💬 Enviar no WhatsApp</button><button class="s" id="stab">🔗 Abrir</button><button class="s" id="stcm">💬 Comentários do site</button></div></div>';
+  }
+  function ligarSite(mn) {
+    U.$('#stcp', mn).onclick = function () { copiar(SITE_URL, 'Link copiado!'); };
+    U.$('#stwa', mn).onclick = function () { abrirUrl('https://wa.me/?text=' + encodeURIComponent(MSG_SITE)); };
+    U.$('#stab', mn).onclick = function () { abrirUrl(SITE_URL); };
+    U.$('#stsh', mn).onclick = function () {
+      if (navigator.share) navigator.share({ title: 'FireLove', text: MSG_SITE }).catch(function () {});
+      else copiar(MSG_SITE, 'Seu navegador não compartilha direto: mensagem copiada.');
+    };
+    U.$('#stcm', mn).onclick = function () { S.conteudo = 'site'; abrir('conteudo'); };
+  }
+  function contarSitePend() {
+    return sb.from('fl_site_comentarios').select('id', { count: 'exact', head: true }).eq('aprovado', false).then(function (r) { if (r.error) throw r.error; return r.count || 0; });
+  }
+  /* comentários do site: lista com Aprovar / Ocultar / Apagar */
+  function abaSite(el) {
+    var f = S.siteF || 'pend';
+    el.innerHTML = chips([['pend', '⏳ Aguardando'], ['ok', '✅ Aprovados'], ['todos', 'Todos']], f, 'sf') + '<div id="slst">' + carreg + '</div>';
+    U.$$('[data-sf]', el).forEach(function (b) { b.onclick = function () { S.siteF = b.dataset.sf; abaSite(el); }; });
+    var box = U.$('#slst', el);
+    var q = sb.from('fl_site_comentarios').select('id,nome,texto,created_at,aprovado,aprovado_em').order('created_at', { ascending: false }).limit(200);
+    if (f === 'pend') q = q.eq('aprovado', false); else if (f === 'ok') q = q.eq('aprovado', true);
+    q.then(function (r) {
+      if (r.error) throw r.error; var l = r.data || [];
+      box.innerHTML = '<div class="banner i">Comentários enviados na página pública do FireLove (' + U.esc(SITE_URL) + '). Só aparecem no site depois de ✅ Aprovar. Links, e-mails e telefones já são recusados no envio.</div>' +
+        (l.length ? l.map(function (c) {
+          return '<div class="card"><div class="between"><b>' + U.esc(c.nome) + '</b><span class="mu sm">' + U.dataHora(c.created_at) + '</span></div>' +
+            '<p class="ptx" style="white-space:pre-wrap">' + U.esc(c.texto) + '</p>' +
+            '<div class="between"><span class="mu sm">' + (c.aprovado ? '✅ No site desde ' + U.dataHora(c.aprovado_em) : '⏳ Aguardando aprovação') + '</span><div class="row" style="flex:0 0 auto">' +
+            (c.aprovado ? '<button class="s" data-sa="0" data-id="' + c.id + '">🙈 Ocultar</button>' : '<button class="s p" data-sa="1" data-id="' + c.id + '">✅ Aprovar</button>') +
+            '<button class="s r" data-sd="' + c.id + '">🗑️ Apagar</button></div></div></div>';
+        }).join('') : '<div class="vazio">' + (f === 'pend' ? 'Nenhum comentário aguardando.' : 'Nenhum comentário.') + '</div>');
+      U.$$('[data-sa]', box).forEach(function (b) { b.onclick = function () {
+        b.disabled = true;
+        sb.from('fl_site_comentarios').update({ aprovado: b.dataset.sa === '1' }).eq('id', b.dataset.id).then(function (x) { if (x.error) { b.disabled = false; return aviso(FL.erro(x.error)); } toast(b.dataset.sa === '1' ? 'Aprovado: já aparece no site.' : 'Ocultado do site.'); abaConteudo(); });
+      }; });
+      U.$$('[data-sd]', box).forEach(function (b) { b.onclick = function () {
+        dlg('Apagar este comentário do site para sempre?', 'Apagar', true).then(function (ok) { if (!ok) return;
+          sb.from('fl_site_comentarios').delete().eq('id', b.dataset.sd).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); toast('Comentário apagado.'); abaConteudo(); }); });
+      }; });
+    }).catch(falha(box));
+  }
+  /* aviso com o painel aberto: confere a cada 60 s se chegou comentário novo no site */
+  var sitePendAnt = null, siteTimer = null;
+  function vigiarSite() {
+    if (siteTimer) return;
+    var f = function () { if (!S.logado) return; contarSitePend().then(function (n) {
+      if (sitePendAnt !== null && n > sitePendAnt) toast('🌐 Novo comentário no site aguardando aprovação (' + n + ').');
+      sitePendAnt = n; var c = U.$('[data-c="site"]'); if (c) c.innerHTML = '🌐 Site' + (n ? ' (' + n + ')' : '');
+    }).catch(function () {}); };
+    f(); siteTimer = setInterval(f, 60000);
+  }
+
+  /* ================= LINKS PARA DIVULGAR ================= */
+  var LINKS = [
+    ['and', '🤖 App para Android (baixar APK)', 'https://is.gd/fireloveapk'],
+    ['ios', '🍎 App para iPhone e PC (abrir no navegador)', 'https://is.gd/fireloveapp'],
+    ['aand', '🛠️ Painel ADM Android (APK)', 'https://is.gd/fireloveadmapk'],
+    ['aios', '🛠️ Painel ADM iPhone e PC', 'https://is.gd/fireloveadm']
+  ];
+  var MSG_DIV = 'Conheça o FireLove 🔥😈 a rede social liberal para casais e solteiros +18.\n\n🤖 Android: https://is.gd/fireloveapk\n🍎 iPhone e PC: https://is.gd/fireloveapp\n\nNo iPhone, abra no Safari e toque em Compartilhar → Adicionar à Tela de Início.';
+  function abrirUrl(u) { if (NATIVE && FLNative.abrir) FLNative.abrir(u); else window.open(u, '_blank'); }
+  function cardLinks() {
+    var h = '<div class="card" style="margin-top:12px"><b>📲 Links do app para enviar e baixar</b>';
+    LINKS.forEach(function (l, i) {
+      if (i === 2) h += '<div class="mu sm" style="margin-top:10px">Só para você (administrador):</div>';
+      h += '<div style="margin-top:8px"><div class="sm">' + l[1] + '</div><div class="mu sm" style="word-break:break-all">' + l[2] + '</div>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px"><button class="s" data-lk="cp" data-u="' + l[2] + '">Copiar</button>' +
+        '<button class="s" data-lk="ab" data-u="' + l[2] + '">' + (l[0].indexOf('and') >= 0 ? 'Baixar' : 'Abrir') + '</button></div></div>';
+    });
+    h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px"><button class="s p" id="lkwa">💬 Enviar no WhatsApp</button><button class="s" id="lksh">↗️ Compartilhar</button><button class="s" id="lkcp">📋 Copiar mensagem</button></div></div>';
+    return h;
+  }
+  function ligarLinks(mn) {
+    U.$$('[data-lk]', mn).forEach(function (b) { b.onclick = function () { if (b.dataset.lk === 'cp') copiar(b.dataset.u, 'Link copiado!'); else abrirUrl(b.dataset.u); }; });
+    U.$('#lkwa', mn).onclick = function () { abrirUrl('https://wa.me/?text=' + encodeURIComponent(MSG_DIV)); };
+    U.$('#lkcp', mn).onclick = function () { copiar(MSG_DIV, 'Mensagem copiada!'); };
+    U.$('#lksh', mn).onclick = function () {
+      if (navigator.share) navigator.share({ title: 'FireLove', text: MSG_DIV }).catch(function () {});
+      else abrirUrl('https://wa.me/?text=' + encodeURIComponent(MSG_DIV));
+    };
+  }
+
+  /* ================= PERFIS (casais e solteiros; a aba continua com id 'casais') ================= */
+  var FILT = [['todos', 'Todos'], ['pendente', 'Pendentes'], ['aprovado', 'Aprovados'], ['bloqueado', 'Bloqueados'], ['premium', 'Premium'], ['semcpf', 'Sem CPF']];
+  function abaCasais() {
+    var mn = casca('Perfis', '<div class="card"><div class="row"><input id="bq" placeholder="Buscar nome, e-mail, cidade ou CPF" value="' + U.esc(S.busca) + '"><button class="s p" id="bn" style="flex:0 0 auto">➕ Adicionar</button></div><div style="margin-top:10px">' +
+      chips(FILT, S.filtroCasais, 'f') + '</div><div style="margin-top:8px" id="ftp">' + chips(FL.GRUPOS.map(function (g) { return [g[0] || 'todos', g[0] ? g[1] : 'Todos os tipos']; }), S.filtroTipo || 'todos', 'tp') + '</div></div><div id="lst">' + carreg + '</div>');
+    U.$$('[data-f]', mn).forEach(function (b) { b.onclick = function () { S.filtroCasais = b.dataset.f; abaCasais(); }; });
+    U.$$('[data-tp]', mn).forEach(function (b) { b.onclick = function () { S.filtroTipo = b.dataset.tp === 'todos' ? '' : b.dataset.tp; abaCasais(); }; });
+    var t; U.$('#bq').oninput = function () { clearTimeout(t); t = setTimeout(function () { S.busca = U.$('#bq').value.trim(); listar(); }, 350); };
+    U.$('#bn').onclick = adicionarCasal;
+    listar();
+  }
+  function listar() {
+    var tk = S.lstTk = (S.lstTk || 0) + 1;   /* 1.7: só a busca/filtro mais recente desenha (a lista "Todos" lenta sobrescrevia o filtro) */
+    var q = sb.from('fl_profiles').select('*').order('created_at', { ascending: false }).limit(300);
+    if (S.filtroCasais === 'premium') q = q.gt('premium_until', new Date().toISOString());
+    else if (S.filtroCasais !== 'todos') q = q.eq('status', S.filtroCasais);
+    var b = S.busca.replace(/[%_,()]/g, '');
+    var dig = b.replace(/\D/g, ''), soCpf = dig.length === 11 && /^[\d.\-\s]+$/.test(b);
+    var porEmail = b ? sb.from('fl_accounts').select('id').ilike('email', '%' + b + '%').limit(50) : Promise.resolve({ data: [] });
+    var porCpf = dig.length >= 6 && /^[\d.\-\s]+$/.test(b) ? sb.from('fl_cpf').select('user_id').like('cpf', '%' + dig + '%').limit(50) : Promise.resolve({ data: [] });
+    var semCpf = S.filtroCasais === 'semcpf' ? sb.from('fl_cpf').select('user_id').limit(5000).then(function (r) { S.comCpf = (r.data || []).map(function (x) { return x.user_id; }); }) : Promise.resolve();
+    semCpf.then(function () {
+      if (S.filtroCasais === 'semcpf') q = sb.from('fl_profiles').select('*').order('created_at', { ascending: false }).limit(300).not('id', 'in', '(' + (S.comCpf || []).concat(['00000000-0000-0000-0000-000000000000']).join(',') + ')');
+      q = FL.filtrarTipo(q, S.filtroTipo);   /* 1.6: filtro por tipo de perfil */
+      return Promise.all([porEmail, porCpf]);
+    }).then(function (rr) {
+      var re = rr[0], ids = (re.data || []).map(function (x) { return x.id; }).concat((rr[1].data || []).map(function (x) { return x.user_id; }));
+      if (soCpf) { q = q.in('id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000']); return q; }
+      if (b) q = q.or('apelido.ilike.%' + b + '%,nome1.ilike.%' + b + '%,nome2.ilike.%' + b + '%,cidade.ilike.%' + b + '%' + (ids.length ? ',id.in.(' + ids.join(',') + ')' : ''));
+      return q;
+    }).then(function (r) {
+      if (r.error) throw r.error;
+      var l = r.data || [];
+      return Promise.all([perfis(l.map(function (c) { return c.id; })), l.length ? sb.from('fl_cpf').select('user_id,cpf,nascimento').in('user_id', l.map(function (c) { return c.id; })) : { data: [] }]).then(function (rs2) {
+        var cp = {}; ((rs2[1] || {}).data || []).forEach(function (x) { cp[x.user_id] = x; });
+        l.forEach(function (c) { c.email = S.emails[c.id]; c.cpf = cp[c.id] || null; });
+        var el = U.$('#lst'); if (!el || tk !== S.lstTk) return;
+        el.innerHTML = l.length ? '<div class="lista2">' + l.map(cardCasal).join('') + '</div>' : '<div class="vazio">Nenhum perfil.</div>';
+        FL.preencher(el);
+        U.$$('[data-ac]', el).forEach(function (bt) { bt.onclick = function () { acao(bt.dataset.ac, l.filter(function (c) { return c.id === bt.dataset.id; })[0]); }; });
+      });
+    }).catch(falha(U.$('#lst')));
+  }
+  function tagStatus(c) { return { pendente: '<span class="tag w">Pendente</span>', aprovado: '<span class="tag ok">Aprovado</span>', bloqueado: '<span class="tag e">Bloqueado</span>' }[c.status] || ''; }
+  function cardCasal(c) {
+    var b = function (ac, txt, cl) { return '<button class="s ' + (cl || '') + '" data-ac="' + ac + '" data-id="' + c.id + '">' + txt + '</button>'; };
+    return '<div class="card"><div class="row" style="align-items:flex-start">' + (c.fotos[0] ? '<img class="av" data-foto="' + U.esc(c.fotos[0]) + '" style="flex:0 0 52px">' : '<div class="av semfoto" style="flex:0 0 52px"></div>') +
+      '<div style="flex:1;min-width:0"><div class="between"><b>' + U.esc(c.apelido) + FL.estrela(c) + '</b>' + tagStatus(c) + '</div><div class="sm tipo-adm" data-tipo="' + U.esc(c.tipo || 'casal_mf') + '">' + FL.tipoInfo(c.tipo).ic + ' ' + U.esc(FL.tipoInfo(c.tipo).nome) + (c.tipo_ok ? '' : ' <span class="mu">(não confirmado)</span>') + '</div><div class="mu sm">' + FL.pessoas(c) + ' · ' + U.esc(c.cidade) + '/' + U.esc(c.uf) + '</div>' +
+      '<div class="mu sm">' + U.esc(c.email || '') + ' · desde ' + U.data(c.created_at) + (c.criado_por_admin ? ' · adicionado pelo admin' : '') + '</div>' +
+      '<div class="mu sm">🪪 CPF: ' + (c.cpf ? '<span class="cpf-m" id="cpf_' + c.id + '">' + FL.mascararCPF(c.cpf.cpf) + '</span> <button class="lnk" data-ac="cpfver" data-id="' + c.id + '" style="padding:0 4px">👁️ mostrar</button>' : '<b style="color:#b35c00">não informado</b> (pedido no próximo acesso)') + '</div>' +
+      (c.premium_until && new Date(c.premium_until) > new Date() ? '<span class="tag ouro">★ Premium até ' + U.data(c.premium_until) + (c.status !== 'aprovado' ? ' (vale após aprovar)' : '') + '</span>' : '<span class="tag g">Free</span>') + '</div></div>' +
+      '<div class="wrap" style="margin-top:10px">' + b('ver', '👁️ Ver') + (c.status !== 'aprovado' ? b('aprovar', '✓ Aprovar', 'g') : '') + (c.status !== 'bloqueado' ? b('bloquear', '🚫 Bloquear', 'r') : b('desbloquear', '↩️ Desbloquear')) +
+      b('msg', '✉️ Enviar mensagem') + b('banir', '⛔ Banir', 'r') + b('premium', '★ Premium') + b('senha', '🔑 Senha') + b('excluir', '🗑️ Excluir', 'r') + '</div></div>';
+  }
+  function upd(c, d, msg) {
+    return sb.from('fl_profiles').update(d).eq('id', c.id).then(function (r) { if (r.error) throw r.error; toast(msg); listar(); }).catch(function (e) { aviso(FL.erro(e)); });
+  }
+  function banir(c, depois) {
+    perguntar('⛔ Banir ' + (c.apelido || c.email), [{ id: 'm', rotulo: 'Motivo (fica registrado)', valor: 'Violação dos termos' }], 'Banir para sempre').then(function (v) {
+      if (!v) return;
+      sb.rpc('fl_admin_ban', { p_user: c.id, p_motivo: v.m || null }).then(function (r) {
+        if (r.error) return aviso(FL.erro(r.error));
+        toast('Banido. O e-mail ' + (c.email || '') + ' nunca mais entra nem se cadastra.'); (depois || listar)();
+      });
+    });
+  }
+  function acao(ac, c) {
+    if (ac === 'msg') return enviarMensagem(c);
+    if (!c) return;
+    if (ac === 'ver') return verCasal(c);
+    if (ac === 'aprovar') return upd(c, { status: 'aprovado' }, 'Perfil aprovado.');
+    if (ac === 'desbloquear') return upd(c, { status: 'aprovado' }, 'Perfil desbloqueado.');
+    if (ac === 'cpfver') {
+      var sp = U.$('#cpf_' + c.id); if (!sp || !c.cpf) return;
+      var bv = U.$('[data-ac="cpfver"][data-id="' + c.id + '"]');
+      if (sp.dataset.aberto === '1') { sp.textContent = FL.mascararCPF(c.cpf.cpf); sp.dataset.aberto = ''; if (bv) bv.textContent = '👁️ mostrar'; return; }
+      sp.textContent = FL.formatarCPF(c.cpf.cpf) + ' · nasc. ' + c.cpf.nascimento.split('-').reverse().join('/'); sp.dataset.aberto = '1'; if (bv) bv.textContent = '🙈 ocultar'; return;
+    }
+    if (ac === 'bloquear') return dlg('Bloquear ' + c.apelido + '? O perfil não consegue mais usar o app (o e-mail NÃO é banido; para isso use Banir).', 'Bloquear', true).then(function (ok) { if (ok) upd(c, { status: 'bloqueado' }, 'Perfil bloqueado.'); });
+    if (ac === 'banir') return banir(c);
+    if (ac === 'premium') return premium(c);
+    if (ac === 'senha') return perguntar('Nova senha para ' + c.apelido, [{ id: 's', rotulo: 'Nova senha (mínimo 6)', tipo: 'text' }], 'Trocar senha').then(function (r) {
+      if (!r) return;
+      sb.rpc('fl_admin_set_password', { p_user: c.id, p_senha: r.s }).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); aviso('Senha trocada. Passe a nova senha para a pessoa/casal pessoalmente.'); });
+    });
+    if (ac === 'excluir') return dlg('Excluir ' + c.apelido + ' (' + (c.email || '') + ')?\n\nApaga perfil, fotos, vídeos, postagens, curtidas e conversas. Não dá para desfazer. (Excluir NÃO bane o e-mail.)', 'Excluir', true).then(function (ok) {
+      if (!ok) return;
+      carregando(true, 'Excluindo...');
+      FL.apagarPastas(c.id).then(function () { return sb.rpc('fl_admin_delete_user', { p_id: c.id }); }).then(function (r) {
+        carregando(false); if (r.error) throw r.error; toast('Perfil excluído.'); listar();
+      }).catch(function (e) { carregando(false); aviso(FL.erro(e)); });
+    });
+  }
+  function premium(c) {
+    var m = modal('<p class="mu">' + (c.premium_until && new Date(c.premium_until) > new Date() ? 'Premium atual até <b>' + U.dataHora(c.premium_until) + '</b>.' : 'Sem Premium ativo.') + '</p>' +
+      '<label>Dar dias de Premium (soma ao que falta)</label><div class="row"><input id="pd" type="number" min="1" value="30"><button class="s p" id="pda" style="flex:0 0 auto">Dar dias</button></div>' +
+      '<label>Ou definir a data de fim</label><div class="row"><input id="pdt" type="date"><button class="s p" id="pdd" style="flex:0 0 auto">Definir</button></div>' +
+      '<button class="b b3" id="prt">Retirar Premium</button>', { titulo: '★ Premium · ' + c.apelido });
+    var set = function (ate, msg) { sb.rpc('fl_admin_set_premium', { p_user: c.id, p_until: ate }).then(function (r) { if (r.error) return aviso(FL.erro(r.error)); m.fechar(); toast(msg); listar(); }); };
+    U.$('#pda', m.el).onclick = function () { var d = parseInt(U.$('#pd', m.el).value, 10); if (!(d > 0)) return toast('Digite os dias.'); set(FL.estender(c.premium_until, d).toISOString(), d + ' dias de Premium dados.'); };
+    U.$('#pdd', m.el).onclick = function () { var v = U.$('#pdt', m.el).value; if (!v) return toast('Escolha a data.'); set(new Date(v + 'T23:59:59').toISOString(), 'Premium definido até ' + v.split('-').reverse().join('/') + '.'); };
+    U.$('#prt', m.el).onclick = function () { dlg('Retirar o Premium de ' + c.apelido + '?', 'Retirar', true).then(function (ok) { if (ok) set(null, 'Premium retirado.'); }); };
+  }
+  function midiaHTML(p) { return !p.midia ? '' : p.tipo === 'video' ? '<video data-video="' + U.esc(p.midia) + '" controls playsinline preload="metadata" class="pmid"></video>' : '<img class="pmid" data-foto="' + U.esc(p.midia) + '" data-ver="' + U.esc(p.midia) + '">'; }
+  function verCasal(c) {
+    var m = modal(carreg, { titulo: c.apelido });
+    Promise.all([sb.from('fl_posts').select('*').eq('user_id', c.id).order('created_at', { ascending: false }).limit(50), sb.rpc('fl_follow_info', { p_user: c.id })]).then(function (rs) {
+      var ps = rs[0].data || [], fi = rs[1].data || {};
+      U.$('.mdl-b', m.el).innerHTML = (c.fotos.length ? '<div class="fotos" style="margin:0">' + c.fotos.map(function (f) { return '<img data-foto="' + U.esc(f) + '" data-ver="' + U.esc(f) + '" style="height:220px">'; }).join('') + '</div>' : '<p class="mu">Sem fotos.</p>') +
+        '<p>' + tagStatus(c) + ' <span class="mu sm">' + U.esc(c.email || '') + '</span></p><p class="mu">' + FL.tipoInfo(c.tipo).ic + ' ' + U.esc(FL.tipoInfo(c.tipo).nome) + (c.orientacao ? ' · ' + U.esc(c.orientacao) : '') + '<br>' + FL.pessoas(c) + ' · ' + U.esc(c.cidade) + '/' + U.esc(c.uf) + (c.busca && c.busca.length ? '<br>🔍 Busca ' + c.busca.map(U.esc).join(', ') : '') + '</p>' +
+        '<p class="mu sm">' + (fi.seguidores || 0) + ' seguidores · ' + (fi.seguindo || 0) + ' seguindo</p>' +
+        (c.bio ? '<p style="white-space:pre-wrap">' + U.esc(c.bio) + '</p>' : '') + '<div class="wrap">' + c.desejos.map(function (d) { return '<span class="tag">' + U.esc(d) + '</span>'; }).join('') + c.procurando.map(function (d) { return '<span class="tag g">' + U.esc(d) + '</span>'; }).join('') + '</div>' +
+        (c.desejos_txt ? '<p class="mu" style="white-space:pre-wrap">' + U.esc(c.desejos_txt) + '</p>' : '') +
+        '<h4>Postagens (' + ps.length + ')</h4>' + (ps.length ? ps.map(function (p) { return '<div class="post"><div class="between"><span class="mu sm">' + U.dataHora(p.created_at) + ' · ' + (p.visibilidade === 'seguidos' ? '👥' : '🌎') + '</span><button class="s r" data-dp="' + p.id + '">Apagar</button></div>' + (p.texto ? '<p>' + U.esc(p.texto) + '</p>' : '') + midiaHTML(p) + '</div>'; }).join('') : '<p class="mu">Nenhuma.</p>') +
+        '<p class="mu sm">Termos aceitos em ' + U.dataHora(c.aceite_termos_at) + '</p>';
+      FL.preencher(m.el);
+      U.$$('[data-dp]', m.el).forEach(function (b) { b.onclick = function () { apagarPost(ps.filter(function (x) { return x.id === b.dataset.dp; })[0], function () { m.fechar(); verCasal(c); }); }; });
+    });
+  }
+  function apagarPost(p, depois) {
+    dlg('Apagar esta postagem (e seus comentários)?', 'Apagar', true).then(function (ok) {
+      if (!ok) return;
+      sb.from('fl_posts').delete().eq('id', p.id).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); FL.apagarArquivos([p.midia, p.thumb]); toast('Postagem apagada.'); depois(); });
+    });
+  }
+  /* Adicionar perfil (casal ou solteiro): cria o login com um cliente separado (não mexe na sessão do admin) e o perfil já aprovado */
+  function adicionarCasal() {
+    var ch = function (lista, nome) { return '<div class="wrap" data-grupo="' + nome + '">' + lista.map(function (d) { return '<button type="button" class="chip" data-v="' + U.esc(d) + '">' + U.esc(d) + '</button>'; }).join('') + '</div>'; };
+    var fotos = [];
+    var m = modal('<label>E-mail</label><input id="n_e" type="email"><label>Senha provisória (mínimo 6)</label><input id="n_s" type="text">' +
+      '<label>Tipo de perfil</label><select id="n_tp">' + FL.TIPOS.map(function (t) { return '<option value="' + t[0] + '">' + t[3] + ' ' + t[1] + '</option>'; }).join('') + '</select>' +
+      '<label>Orientação</label><select id="n_or"><option value=""></option>' + FL.ORIENTACOES.map(function (o) { return '<option>' + o + '</option>'; }).join('') + '</select>' +
+      '<label>Nome do perfil</label><input id="n_ap" maxlength="40"><div class="row"><div><label>Nome 1</label><input id="n_n1"></div><div style="flex:0 0 80px"><label>Idade</label><input id="n_i1" type="number"></div></div>' +
+      '<div class="row" id="n_p2"><div><label>Nome 2</label><input id="n_n2"></div><div style="flex:0 0 80px"><label>Idade</label><input id="n_i2" type="number"></div></div>' +
+      '<div class="row"><div><label>Cidade</label><input id="n_c"></div><div style="flex:0 0 90px"><label>UF</label><select id="n_uf"><option></option>' + UFS.map(function (u) { return '<option>' + u + '</option>'; }).join('') + '</select></div></div>' +
+      '<label>Bio</label><textarea id="n_b"></textarea><label>Desejos</label>' + ch(FL.DESEJOS, 'desejos') + '<label>Busca</label>' + ch(FL.BUSCA, 'busca') +
+      '<label>Fotos</label><div class="miniat" id="n_f"></div><div class="row" style="margin-top:8px"><button class="s" id="n_cam">📷 Câmera</button><button class="s" id="n_gal">🖼️ Galeria</button></div>' +
+      '<label style="display:flex;gap:4px;color:var(--tx)"><input type="checkbox" id="n_18"><span>Confirmei que a pessoa (ou as duas do casal) tem 18 anos ou mais e aceitou os termos.</span></label>' +
+      '<button class="b" id="n_ok">Adicionar perfil (já aprovado)</button>', { titulo: 'Adicionar perfil', fixo: true });
+    U.$('#n_tp', m.el).onchange = function () { U.$('#n_p2', m.el).hidden = !/^casal/.test(U.$('#n_tp', m.el).value); };
+    U.$$('.chip', m.el).forEach(function (b) { b.onclick = function () { b.classList.toggle('on'); }; });
+    var des = function () { U.$('#n_f', m.el).innerHTML = fotos.map(function (f, i) { return '<div class="m"><img src="' + f.url + '"><button data-r="' + i + '">✕</button></div>'; }).join(''); U.$$('[data-r]', m.el).forEach(function (b) { b.onclick = function () { fotos.splice(+b.dataset.r, 1); des(); }; }); };
+    var add = function (bs) { bs.slice(0, 6 - fotos.length).forEach(function (b) { if (b) fotos.push({ blob: b, url: URL.createObjectURL(b) }); }); des(); };
+    U.$('#n_cam', m.el).onclick = function () { FL.tirarFoto(false).then(function (b) { add([b]); }); };
+    U.$('#n_gal', m.el).onclick = function () { escolherFoto(false, true).then(function (fs) { return Promise.all(fs.map(function (f) { return FL.reduzir(f); })); }).then(add).catch(function (e) { aviso(FL.erro(e)); }); };
+    U.$('#n_ok', m.el).onclick = function () {
+      var g = function (i) { return U.$('#' + i, m.el).value.trim(); };
+      var email = g('n_e').toLowerCase(), senha = U.$('#n_s', m.el).value;
+      var d = { apelido: g('n_ap'), nome1: g('n_n1'), idade1: parseInt(g('n_i1'), 10), nome2: g('n_n2'), idade2: parseInt(g('n_i2'), 10), cidade: g('n_c'), uf: g('n_uf'), bio: g('n_b'),
+        desejos: U.$$('[data-grupo="desejos"] .chip.on', m.el).map(function (b) { return b.dataset.v; }), busca: U.$$('[data-grupo="busca"] .chip.on', m.el).map(function (b) { return b.dataset.v; }),
+        tipo: U.$('#n_tp', m.el).value, orientacao: U.$('#n_or', m.el).value || null, tipo_ok: true, status: 'aprovado', criado_por_admin: true };
+      var casal = /^casal/.test(d.tipo); if (!casal) { d.nome2 = null; d.idade2 = null; }
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return aviso('E-mail inválido.');
+      if (senha.length < 6) return aviso('Senha provisória com pelo menos 6 caracteres.');
+      if (d.apelido.length < 2 || !d.nome1 || (casal && !d.nome2)) return aviso(casal ? 'Preencha nome do perfil e os dois nomes.' : 'Preencha nome do perfil e o nome.');
+      if (!FL.idadeOk(d.idade1) || (casal && !FL.idadeOk(d.idade2))) return aviso(casal ? 'Os dois precisam ter 18 anos ou mais.' : 'Precisa ter 18 anos ou mais.');
+      if (!d.cidade || !d.uf) return aviso('Informe cidade e UF.');
+      if (FL.filtros.numeros && Filtro.temNumero([d.apelido, d.nome1, d.nome2 || '', d.cidade, d.bio].join(' \n '))) return aviso(Filtro.MSG);
+      if (!U.$('#n_18', m.el).checked) return aviso('Confirme a maioridade e o aceite dos termos.');
+      carregando(true, 'Criando a conta...');
+      var tmp = window.supabase.createClient(FL_CFG.url, FL_CFG.key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'fl-tmp-' + Date.now() } });
+      tmp.auth.signUp({ email: email, password: senha }).then(function (r) {
+        if (r.error) throw r.error;
+        if (!r.data.user || (r.data.user.identities && !r.data.user.identities.length)) throw new Error('Este e-mail já tem cadastro.');
+        d.id = r.data.user.id;
+        tmp.auth.signOut().catch(function () {});
+        return sb.from('fl_profiles').insert(d).then(function (y) {
+          if (y.error) throw y.error;
+          return Promise.all(fotos.map(function (f) { return FL.enviarFoto('perfil', d.id, f.blob); }));
+        }).then(function (ps) { return ps.length ? sb.from('fl_profiles').update({ fotos: ps }).eq('id', d.id) : null; });
+      }).then(function () { carregando(false); m.fechar(); aviso('Perfil adicionado e aprovado. Passe o e-mail e a senha provisória pessoalmente.'); S.filtroCasais = 'todos'; abrir('casais'); })
+        .catch(function (e) { carregando(false); aviso(FL.erro(e)); });
+    };
+  }
+
+  /* ================= CONTEÚDO (posts, comentários, lives) ================= */
+  function abaConteudo() {
+    var mn = casca('Conteúdo', chips([['revisao', '🧒 Revisão'], ['posts', '📰 Postagens'], ['comentarios', '💬 Comentários'], ['lives', '🔴 Lives'], ['site', '🌐 Site' + (sitePendAnt ? ' (' + sitePendAnt + ')' : '')]], S.conteudo, 'c') + '<div id="lst">' + carreg + '</div>');
+    U.$$('[data-c]', mn).forEach(function (b) { b.onclick = function () { S.conteudo = b.dataset.c; abaConteudo(); }; });
+    var el = U.$('#lst');
+    if (S.conteudo === 'revisao') return abaRevisao(el);
+    if (S.conteudo === 'site') return abaSite(el);
+    if (S.conteudo === 'posts') {
+      sb.from('fl_posts').select('*,fl_comments(count),fl_post_likes(count)').order('created_at', { ascending: false }).limit(100).then(function (r) {
+        if (r.error) throw r.error; var l = r.data || [];
+        return perfis(l.map(function (p) { return p.user_id; })).then(function (mp) {
+          el.innerHTML = l.length ? l.map(function (p) {
+            return '<div class="card post"><div class="between"><b>' + nm(mp, p.user_id) + '</b><span class="mu sm">' + U.dataHora(p.created_at) + ' · ' + (p.visibilidade === 'seguidos' ? '👥 só seguidos' : '🌎 todos') + '</span></div>' + (p.revisao === 'pendente' ? '<span class="tag w">⏳ Aguardando revisão</span>' : p.revisao === 'rejeitada' ? '<span class="tag e">🚫 Recusada</span>' : '') + (p.texto ? '<p class="ptx">' + U.esc(p.texto) + '</p>' : '') + midiaHTML(p) +
+              '<div class="between"><span class="mu sm">❤️ ' + ((p.fl_post_likes[0] || {}).count || 0) + ' · 💬 ' + ((p.fl_comments[0] || {}).count || 0) + '</span><div class="row" style="flex:0 0 auto"><button class="s r" data-dp="' + p.id + '">🗑️ Apagar</button><button class="s r" data-bn="' + p.user_id + '">⛔ Banir autor</button></div></div></div>';
+          }).join('') : '<div class="vazio">Nenhuma postagem.</div>';
+          FL.preencher(el);
+          U.$$('[data-dp]', el).forEach(function (b) { b.onclick = function () { apagarPost(l.filter(function (x) { return x.id === b.dataset.dp; })[0], abaConteudo); }; });
+          U.$$('[data-bn]', el).forEach(function (b) { b.onclick = function () { banir(mp[b.dataset.bn] || { id: b.dataset.bn }, abaConteudo); }; });
+        });
+      }).catch(falha(el));
+    } else if (S.conteudo === 'comentarios') {
+      sb.from('fl_comments').select('*').order('created_at', { ascending: false }).limit(200).then(function (r) {
+        if (r.error) throw r.error; var l = r.data || [];
+        return perfis(l.map(function (p) { return p.user_id; })).then(function (mp) {
+          el.innerHTML = l.length ? '<div class="card">' + l.map(function (c) {
+            return '<div class="com"><div class="cb"><b>' + nm(mp, c.user_id) + '</b> ' + U.esc(c.texto) + '<div class="mu sm">' + U.dataHora(c.created_at) + ' · <a href="#" data-dc="' + c.id + '">apagar</a> · <a href="#" data-bn="' + c.user_id + '">banir autor</a></div></div></div>';
+          }).join('') + '</div>' : '<div class="vazio">Nenhum comentário.</div>';
+          U.$$('[data-dc]', el).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); sb.from('fl_comments').delete().eq('id', a.dataset.dc).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); toast('Comentário apagado.'); abaConteudo(); }); }; });
+          U.$$('[data-bn]', el).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); banir(mp[a.dataset.bn] || { id: a.dataset.bn }, abaConteudo); }; });
+        });
+      }).catch(falha(el));
+    } else {
+      sb.from('fl_lives').select('*').order('started_at', { ascending: false }).limit(100).then(function (r) {
+        if (r.error) throw r.error; var l = r.data || [];
+        return perfis(l.map(function (p) { return p.user_id; })).then(function (mp) {
+          el.innerHTML = '<div class="banner i">Lives são P2P (o vídeo vai direto de quem transmite para quem assiste). O admin pode assistir uma live ao vivo e encerrá-la; vídeo de live não é gravado.</div>' + (l.length ? l.map(function (x) {
+            return '<div class="card"><div class="between"><b>' + nm(mp, x.user_id) + '</b>' + (x.status === 'ao_vivo' ? '<span class="live-badge">● AO VIVO</span>' : '<span class="tag g">' + x.status + '</span>') + '</div><div class="mu sm">' + U.esc(x.titulo || '') + ' · início ' + U.dataHora(x.started_at) + (x.ended_at ? ' · fim ' + U.dataHora(x.ended_at) : '') + ' · pico ' + x.pico + ' espectadores</div>' +
+              '<div class="wrap" style="margin-top:8px">' + (x.status === 'ao_vivo' ? '<button class="s" data-as="' + x.id + '">👁️ Assistir</button><button class="s r" data-en="' + x.id + '">⏹ Encerrar</button>' : '') + '<button class="s" data-lc="' + x.id + '">💬 Comentários</button><button class="s r" data-bn="' + x.user_id + '">⛔ Banir autor</button></div></div>';
+          }).join('') : '<div class="vazio">Nenhuma live ainda.</div>');
+          var por = function (id) { return l.filter(function (x) { return x.id === id; })[0]; };
+          U.$$('[data-as]', el).forEach(function (b) { b.onclick = function () { var x = por(b.dataset.as); Live.assistir(sb, { id: S.user.id, apelido: 'Admin', status: 'aprovado' }, x, mp[x.user_id]); }; });
+          U.$$('[data-en]', el).forEach(function (b) { b.onclick = function () { dlg('Encerrar esta live? (marca como removida; os espectadores param de receber assim que quem transmite for desconectado)', 'Encerrar', true).then(function (ok) { if (ok) sb.from('fl_lives').update({ status: 'removida', ended_at: new Date().toISOString() }).eq('id', b.dataset.en).then(function () { var ch = sb.channel('live:' + b.dataset.en, { config: { private: true } }); ch.subscribe(function (st) { if (st === 'SUBSCRIBED') { ch.send({ type: 'broadcast', event: 'sinal', payload: { t: 'fim' } }); setTimeout(function () { sb.removeChannel(ch); }, 800); } }); toast('Live encerrada.'); abaConteudo(); }); }); }; });
+          U.$$('[data-lc]', el).forEach(function (b) { b.onclick = function () { sb.from('fl_live_comments').select('*').eq('live_id', b.dataset.lc).order('created_at').limit(300).then(function (rc) { var cs = rc.data || []; perfis(cs.map(function (c) { return c.user_id; })).then(function (m2) { modal(cs.length ? cs.map(function (c) { return '<p><b>' + nm(m2, c.user_id) + '</b> ' + U.esc(c.texto) + ' <span class="mu sm">' + U.hora(c.created_at) + '</span></p>'; }).join('') : '<p class="mu">Sem comentários (são apagados após 2 dias).</p>', { titulo: 'Comentários da live' }); }); }); }; });
+          U.$$('[data-bn]', el).forEach(function (b) { b.onclick = function () { banir(mp[b.dataset.bn] || { id: b.dataset.bn }, abaConteudo); }; });
+        });
+      }).catch(falha(el));
+    }
+  }
+
+  /* ================= REVISÃO DE IDADE (1.4) =================
+     Postagens e fotos do chat que a verificação de idade no aparelho marcou como duvidosas (ou que vieram de app
+     antigo sem a verificação) + fotos de perfil marcadas (denúncia automática 'idade-auto'). */
+  function abaRevisao(el) {
+    Promise.all([
+      sb.from('fl_posts').select('*').eq('revisao', 'pendente').order('created_at', { ascending: true }).limit(100),
+      sb.from('fl_messages').select('id,from_id,to_id,foto,texto,idade_est,revisao_orig,midia_tipo,revisao_motivo,created_at').eq('revisao', 'pendente').order('created_at', { ascending: true }).limit(100),
+      sb.from('fl_reports').select('*').eq('contexto', 'idade-auto').eq('status', 'aberta').order('created_at', { ascending: true }).limit(100),
+      sb.from('fl_profiles').select('*').in('idade_status', ['revisao', 'menor']).neq('status', 'bloqueado').order('idade_checked_at', { ascending: true }).limit(100)
+    ]).then(function (rs) {
+      rs.forEach(function (r) { if (r.error) throw r.error; });
+      var ps = rs[0].data || [], ms = rs[1].data || [], fs = rs[2].data || [], cs = rs[3].data || [], ids = [];
+      ps.forEach(function (p) { ids.push(p.user_id); }); ms.forEach(function (m) { ids.push(m.from_id, m.to_id); }); fs.forEach(function (f) { ids.push(f.target); });
+      return perfis(ids).then(function (mp) {
+        var idade = function (x) { return x != null ? ' · idade estimada <b>' + Math.round(x) + '</b>' : ' · <b>idade não estimada</b>'; };
+        var orig = function (x) { return x.revisao_orig ? '<div class="mu sm" style="margin-top:8px">🔍 <b>Original (antes da edição)</b> — só o ADM vê; apagada ao decidir:</div><img class="pmid" data-orig="' + U.esc(x.revisao_orig) + '">' + '<div class="mu sm" style="margin-top:8px">Como foi publicada:</div>' : ''; };
+        var motivo = function (x) { return x.revisao_motivo ? ' · <b style="color:#b35c00">' + U.esc(x.revisao_motivo) + '</b>' : ''; };
+        var bts = function (t, id, autor, rot) { return '<div class="acoes"><button class="s g" data-ok="' + t + ':' + id + '">✓ ' + (rot || 'Aprovar') + '</button><button class="s r" data-no="' + t + ':' + id + '">✕ Recusar</button><button class="s r" data-bn="' + autor + '">⛔ Banir</button></div>'; };
+        var h = '<div class="banner i">Imagens e vídeos que a verificação automática (no aparelho de quem postou) não conseguiu confirmar: idade (só adultos) ou, nos vídeos, áudio pouco claro para conferir números falados (ou app antigo sem essa checagem). Até a aprovação, só o autor vê. Recusar apaga a imagem. Fotos com criança/menor clara já são recusadas no aparelho.</div>';
+        h += cs.map(function (c) {
+          return '<div class="card post rev-card"><div class="between"><b>🪪 ' + U.esc(c.apelido) + '</b><span class="mu sm">' + U.dataHora(c.idade_checked_at) + '</span></div><div class="mu sm">Conta pausada pela <b>selfie de idade</b> (ECA Digital)' + idade(c.idade_est) + (c.idade_status === 'menor' ? ' · <b style="color:#c0281e">aparelho apontou MENOR</b>' : '') + ' · declararam ' + U.esc(c.nome1) + ' ' + c.idade1 + ' & ' + U.esc(c.nome2) + ' ' + c.idade2 + '</div>' +
+            (c.idade_selfie ? '<div class="mu sm" style="margin-top:8px">🔍 Selfie (privada, apagada ao decidir):</div><img class="pmid" data-orig="' + U.esc(c.idade_selfie) + '">' : '<p class="mu sm">Sem selfie guardada.</p>') +
+            (c.fotos && c.fotos.length ? '<div class="fotos" style="margin:8px 0">' + c.fotos.map(function (f) { return '<img data-foto="' + U.esc(f) + '" data-ver="' + U.esc(f) + '" style="height:120px">'; }).join('') + '</div>' : '') +
+            '<div class="acoes"><button class="s g" data-ok="conta:' + c.id + '">✓ São adultos</button><button class="s r" data-no="conta:' + c.id + '">✕ Menor — bloquear</button><button class="s r" data-bn="' + c.id + '">⛔ Banir</button></div></div>';
+        }).join('');
+        h += ps.map(function (p) {
+          return '<div class="card post rev-card"><div class="between"><b>📰 ' + nm(mp, p.user_id) + '</b><span class="mu sm">' + U.dataHora(p.created_at) + '</span></div><div class="mu sm">Postagem' + (p.tipo === 'video' ? ' (🎬 vídeo)' : '') + idade(p.idade_est) + motivo(p) + '</div>' + (p.texto ? '<p class="ptx">' + U.esc(p.texto) + '</p>' : '') + orig(p) + midiaHTML(p) + bts('post', p.id, p.user_id) + '</div>';
+        }).join('');
+        h += ms.map(function (m) {
+          return '<div class="card post rev-card"><div class="between"><b>💬 ' + nm(mp, m.from_id) + '</b><span class="mu sm">' + U.dataHora(m.created_at) + '</span></div><div class="mu sm">' + (m.midia_tipo === 'video' ? '🎬 Vídeo' : 'Foto') + ' no chat para ' + nm(mp, m.to_id) + idade(m.idade_est) + motivo(m) + '</div>' + orig(m) + (m.midia_tipo === 'video' ? '<video class="pmid" data-video="' + U.esc(m.foto) + '" controls playsinline preload="metadata"></video>' : '<img class="pmid" data-foto="' + U.esc(m.foto) + '" data-ver="' + U.esc(m.foto) + '">') + bts('chat', m.id, m.from_id) + '</div>';
+        }).join('');
+        h += fs.map(function (f) {
+          return '<div class="card post rev-card"><div class="between"><b>👤 ' + nm(mp, f.target) + '</b><span class="mu sm">' + U.dataHora(f.created_at) + '</span></div><div class="mu sm">Foto do perfil · ' + U.esc(f.detalhe || '') + '</div>' + (f.midia ? '<img class="pmid" data-foto="' + U.esc(f.midia) + '" data-ver="' + U.esc(f.midia) + '">' : '') + bts('perfil', f.id, f.target, 'Foto ok') + '</div>';
+        }).join('');
+        cs.forEach(function (c) { mp[c.id] = mp[c.id] || c; });
+        el.innerHTML = h + (ps.length + ms.length + fs.length + cs.length ? '' : '<div class="vazio">Nada aguardando revisão. ✓</div>');
+        FL.preencher(el);
+        var origs = U.$$('[data-orig]', el).map(function (i) { return i.dataset.orig; });
+        if (origs.length) sb.storage.from('fl-revisao').createSignedUrls(origs, 3600).then(function (r) {
+          (r.data || []).forEach(function (u) { U.$$('[data-orig]', el).forEach(function (i) { if (i.dataset.orig === u.path && u.signedUrl) i.src = u.signedUrl; }); });
+        });
+        var acha = function (t, id) { return (t === 'post' ? ps : t === 'chat' ? ms : t === 'conta' ? cs : fs).filter(function (x) { return x.id === id; })[0]; };
+        var decidir = function (k, aprovar) {
+          var t = k.split(':')[0], id = k.split(':')[1], x = acha(t, id); if (!x) return;
+          var feito;
+          if (t === 'conta') {
+            feito = sb.rpc('fl_admin_idade', { p_user: id, p_aprovar: aprovar }).then(function (r) {
+              if (r.error) throw r.error;
+              if (x.idade_selfie) return sb.storage.from('fl-revisao').remove([x.idade_selfie]).then(function () {}, function () {});
+            });
+          } else if (t === 'perfil') {
+            var c = mp[x.target];
+            feito = (aprovar || !c || !x.midia ? Promise.resolve() : sb.from('fl_profiles').update({ fotos: (c.fotos || []).filter(function (f) { return f !== x.midia; }) }).eq('id', c.id).then(function (r) { if (r.error) throw r.error; return FL.apagarArquivos([x.midia]); }))
+              .then(function () { return sb.from('fl_reports').update({ status: 'resolvida', detalhe: (x.detalhe || '') + (aprovar ? ' [ADM: foto aprovada]' : ' [ADM: foto removida]') }).eq('id', x.id); });
+          } else {
+            feito = sb.rpc('fl_admin_revisar', { p_tipo: t, p_id: id, p_aprovar: aprovar }).then(function (r) {
+              if (r.error) throw r.error;
+              if (x.revisao_orig) sb.storage.from('fl-revisao').remove([x.revisao_orig]).then(function () {}, function () {});
+              if (!aprovar) return FL.apagarArquivos([t === 'post' ? x.midia : x.foto]);
+            });
+          }
+          feito.then(function () { toast(t === 'conta' ? (aprovar ? 'Conta liberada.' : 'Conta bloqueada (use Banir para bloquear o e-mail).') : aprovar ? 'Aprovada.' : 'Recusada e imagem apagada.'); abaConteudo(); }).catch(function (e) { aviso(FL.erro(e)); });
+        };
+        U.$$('[data-ok]', el).forEach(function (b) { b.onclick = function () { decidir(b.dataset.ok, true); }; });
+        U.$$('[data-no]', el).forEach(function (b) { b.onclick = function () { if (b.dataset.no.indexOf('conta:') === 0) return dlg('Marcar como MENOR e bloquear esta conta? A selfie é apagada. Para impedir novo cadastro com o e-mail, use também Banir.', 'Bloquear', true).then(function (ok) { if (ok) decidir(b.dataset.no, false); }); dlg('Recusar esta imagem? Ela é apagada e o autor vê "não aprovada". Se for criança/menor, considere também Banir.', 'Recusar', true).then(function (ok) { if (ok) decidir(b.dataset.no, false); }); }; });
+        U.$$('[data-bn]', el).forEach(function (b) { b.onclick = function () { banir(mp[b.dataset.bn] || { id: b.dataset.bn }, abaConteudo); }; });
+      });
+    }).catch(falha(el));
+  }
+  /* aviso no painel aberto quando chega item novo para revisão (mesmo som/notificação dos pagamentos) */
+  var REV_VISTOS = null;
+  function conferirRevisao() {
+    return Promise.all([
+      sb.from('fl_posts').select('id').eq('revisao', 'pendente').limit(200),
+      sb.from('fl_messages').select('id').eq('revisao', 'pendente').limit(200),
+      sb.from('fl_reports').select('id').eq('contexto', 'idade-auto').eq('status', 'aberta').limit(200),
+      sb.from('fl_profiles').select('id').eq('idade_status', 'revisao').limit(200)
+    ]).then(function (rs) {
+      var ids = [].concat.apply([], rs.map(function (r) { return (r.data || []).map(function (x) { return x.id; }); }));
+      var primeira = REV_VISTOS === null; if (primeira) REV_VISTOS = {};
+      var novos = ids.filter(function (id) { return !REV_VISTOS[id]; });
+      ids.forEach(function (id) { REV_VISTOS[id] = 1; });
+      if (primeira || !novos.length) return;
+      var txt = '🧒 ' + novos.length + ' imagem(ns) nova(s) para revisão de idade';
+      tocarSom();
+      if (NATIVE) { try { FLNative.alerta(); } catch (e) {} }   /* (a notificação nativa do APK abre Pagamentos; aqui só som + faixa) */
+      try { if (!NATIVE && window.Notification && Notification.permission === 'granted' && document.hidden) new Notification('FireLove Admin', { body: txt, icon: 'icon-admin-192.png' }); } catch (e) {}
+      var b = document.createElement('div');
+      b.className = 'alerta-pag'; b.innerHTML = '<b>' + U.esc(txt) + '</b><span class="mu sm">Toque para revisar</span>';
+      b.onclick = function () { b.remove(); S.conteudo = 'revisao'; abrir('conteudo'); };
+      document.body.appendChild(b); setTimeout(function () { if (b.parentNode) b.remove(); }, 20000);
+      if (S.tab === 'conteudo' && S.conteudo === 'revisao' && !document.querySelector('.mdl')) abaConteudo();
+    }).catch(function () {});
+  }
+
+  /* ================= DENÚNCIAS ================= */
+  function abaDenuncias() {
+    var mn = casca('Denúncias', chips([['aberta', 'Abertas'], ['resolvida', 'Resolvidas'], ['todas', 'Todas']], S.filtroDen, 'f') + '<div id="lst">' + carreg + '</div>');
+    U.$$('[data-f]', mn).forEach(function (b) { b.onclick = function () { S.filtroDen = b.dataset.f; abaDenuncias(); }; });
+    var q = sb.from('fl_reports').select('*').order('created_at', { ascending: false }).limit(200);
+    if (S.filtroDen !== 'todas') q = q.eq('status', S.filtroDen);
+    q.then(function (r) {
+      if (r.error) throw r.error;
+      var l = r.data || [], ids = [];
+      l.forEach(function (x) { ids.push(x.reporter, x.target); });
+      return perfis(ids).then(function (mp) {
+        U.$('#lst').innerHTML = l.length ? '<div class="lista2">' + l.map(function (d) {
+          var alvo = mp[d.target];
+          var menor = /menor de idade/i.test(d.motivo);
+          return '<div class="card"' + (menor ? ' style="border-color:#e0281e"' : '') + '><div class="between"><b>' + (menor ? '🧒 ' : '') + U.esc(d.motivo) + '</b><span class="tag ' + (d.status === 'aberta' ? 'w' : 'ok') + '">' + d.status + '</span></div><div class="mu sm">' + U.dataHora(d.created_at) + ' · em ' + U.esc(d.contexto) + '</div>' +
+            '<p style="margin:8px 0">Denunciado: <b>' + nm(mp, d.target) + '</b>' + (alvo ? ' ' + tagStatus(alvo) + ' <span class="mu sm">' + U.esc(alvo.email || '') + '</span>' : '') + '<br><span class="mu sm">Por: ' + nm(mp, d.reporter) + '</span></p>' + (d.detalhe ? '<p class="mu" style="white-space:pre-wrap">' + U.esc(d.detalhe) + '</p>' : '') +
+            '<div id="ref_' + d.id + '"></div><div class="wrap">' + (alvo ? '<button class="s" data-v="' + d.id + '">👁️ Ver perfil</button>' + (d.contexto === 'post' && d.ref_id ? '<button class="s" data-vp="' + d.id + '">📰 Ver postagem</button>' : '') + (d.contexto === 'chat' && d.reporter ? '<button class="s" data-vc="' + d.id + '">💬 Ver conversa</button>' : '') + (alvo.status !== 'bloqueado' ? '<button class="s r" data-b="' + d.id + '">🚫 Bloquear</button>' : '') + '<button class="s r" data-ban="' + d.id + '">⛔ Banir</button>' : '') +
+            (d.status === 'aberta' ? '<button class="s g" data-r="' + d.id + '">✓ Resolvida</button>' : '') + '<button class="s r" data-x="' + d.id + '">🗑️</button></div></div>';
+        }).join('') + '</div>' : '<div class="vazio">Nenhuma denúncia.</div>';
+        var por = function (id) { return l.filter(function (x) { return x.id === id; })[0]; };
+        var resolver = function (id) { return sb.from('fl_reports').update({ status: 'resolvida' }).eq('id', id); };
+        FL.preencher(U.$('#lst'));
+        U.$$('[data-v]').forEach(function (b) { b.onclick = function () { verCasal(mp[por(b.dataset.v).target]); }; });
+        U.$$('[data-vp]').forEach(function (b) {
+          b.onclick = function () {
+            var d = por(b.dataset.vp), box = U.$('#ref_' + d.id);
+            sb.from('fl_posts').select('*').eq('id', d.ref_id).maybeSingle().then(function (x) {
+              var p = x.data; if (!p) { box.innerHTML = '<p class="mu sm">Postagem já apagada.</p>'; return; }
+              box.innerHTML = '<div class="post">' + (p.texto ? '<p>' + U.esc(p.texto) + '</p>' : '') + midiaHTML(p) + '<button class="s r" id="ap_' + d.id + '">🗑️ Apagar postagem</button></div>';
+              FL.preencher(box);
+              U.$('#ap_' + d.id).onclick = function () { apagarPost(p, function () { resolver(d.id).then(abaDenuncias); }); };
+            });
+          };
+        });
+        U.$$('[data-vc]').forEach(function (b) { b.onclick = function () { var d = por(b.dataset.vc); verConversa(d.reporter, d.target, mp); }; });
+        U.$$('[data-b]').forEach(function (b) { b.onclick = function () { var c = mp[por(b.dataset.b).target]; dlg('Bloquear ' + c.apelido + '?', 'Bloquear', true).then(function (ok) { if (ok) sb.from('fl_profiles').update({ status: 'bloqueado' }).eq('id', c.id).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); resolver(b.dataset.b).then(function () { toast('Casal bloqueado.'); abaDenuncias(); }); }); }); }; });
+        U.$$('[data-ban]').forEach(function (b) { b.onclick = function () { var d = por(b.dataset.ban); banir(mp[d.target], function () { resolver(d.id).then(abaDenuncias); }); }; });
+        U.$$('[data-r]').forEach(function (b) { b.onclick = function () { resolver(b.dataset.r).then(function () { toast('Marcada como resolvida.'); abaDenuncias(); }); }; });
+        U.$$('[data-x]').forEach(function (b) { b.onclick = function () { dlg('Apagar esta denúncia?', 'Apagar', true).then(function (ok) { if (ok) sb.from('fl_reports').delete().eq('id', b.dataset.x).then(function () { abaDenuncias(); }); }); }; });
+      });
+    }).catch(falha(U.$('#lst')));
+  }
+
+  /* ================= 1.5: CPFs banidos (CPF banido não cadastra; banir uma conta também bane o CPF dela) ================= */
+  function abaCpfs(el) {
+    sb.from('fl_banned_cpfs').select('*').order('created_at', { ascending: false }).limit(500).then(function (r) {
+      if (r.error) throw r.error; var l = r.data || [];
+      el.innerHTML = '<div class="card"><div class="row"><input id="bcpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00"><button class="s r" id="bcb" style="flex:0 0 auto">⛔ Banir CPF</button></div><p class="mu sm">CPF banido não consegue criar conta nem ser usado em conta antiga. Se houver uma conta com esse CPF, ela também é banida (com o e-mail). Banir um casal em Casais já bane o CPF dele.</p></div>' +
+        (l.length ? '<div class="card">' + l.map(function (b) { return '<div class="between" style="padding:8px 0;border-top:1px solid var(--bd)"><div><b class="cpf-m" data-cm="' + b.cpf + '">' + FL.mascararCPF(b.cpf) + '</b> <button class="lnk" data-cv="' + b.cpf + '" style="padding:0 4px">👁️</button><div class="mu sm">' + U.dataHora(b.created_at) + (b.motivo ? ' · ' + U.esc(b.motivo) : '') + '</div></div><button class="s" data-ucpf="' + b.cpf + '">Desbanir</button></div>'; }).join('') + '</div>' : '<div class="vazio">Nenhum CPF banido.</div>');
+      var inp = U.$('#bcpf');
+      inp.oninput = function () { var d = inp.value.replace(/\D/g, '').slice(0, 11); inp.value = d.replace(/^(\d{3})(\d)/, '$1.$2').replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d{1,2})$/, '.$1-$2'); };
+      U.$('#bcb').onclick = function () {
+        var d = inp.value.replace(/\D/g, '');
+        if (d.length !== 11) return aviso('Digite os 11 números do CPF.');
+        perguntar('⛔ Banir CPF ' + FL.formatarCPF(d), [{ id: 'm', rotulo: 'Motivo (fica registrado)', valor: 'Violação dos termos' }], 'Banir CPF').then(function (v) {
+          if (!v) return;
+          sb.rpc('fl_admin_ban_cpf', { p_cpf: d, p_motivo: v.m || null }).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); toast(x.data ? 'CPF banido (' + x.data + ' conta banida).' : 'CPF banido.'); abaSeguranca(); });
+        });
+      };
+      U.$$('[data-cv]', el).forEach(function (b) { b.onclick = function () { var s2 = U.$('[data-cm="' + b.dataset.cv + '"]', el); s2.textContent = s2.textContent.indexOf('*') >= 0 ? FL.formatarCPF(b.dataset.cv) : FL.mascararCPF(b.dataset.cv); }; });
+      U.$$('[data-ucpf]', el).forEach(function (b) { b.onclick = function () { dlg('Desbanir este CPF? Ele volta a poder ser cadastrado. (A conta banida continua banida: para ela use Desbanir em E-mails banidos.)', 'Desbanir').then(function (ok) { if (ok) sb.rpc('fl_admin_unban_cpf', { p_cpf: b.dataset.ucpf }).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); toast('CPF desbanido.'); abaSeguranca(); }); }); }; });
+    }).catch(falha(el));
+  }
+
+  /* 1.5: conversa denunciada (textos, fotos, vídeos e ÁUDIOS) — o ADM lê/ouve pelas regras do banco (fl_is_admin) */
+  function verConversa(a, b, mp) {
+    var m = modal('<div class="vazio"><span class="spin"></span></div>', { titulo: 'Conversa denunciada' });
+    sb.from('fl_messages').select('*').or('and(from_id.eq.' + a + ',to_id.eq.' + b + '),and(from_id.eq.' + b + ',to_id.eq.' + a + ')').order('created_at', { ascending: true }).limit(500).then(function (r) {
+      if (r.error) throw r.error;
+      var l = r.data || [], box = U.$('.mdl-b', m.el);
+      box.innerHTML = '<p class="mu sm">Entre <b>' + nm(mp, a) + '</b> (quem denunciou, à direita) e <b>' + nm(mp, b) + '</b>. ' + l.length + ' mensagem(ns).</p><div class="chat" style="padding-bottom:10px">' + (l.length ? l.map(function (x) {
+        var fot = !x.foto ? '' : x.midia_tipo === 'video' ? '<video data-video="' + U.esc(x.foto) + '" controls playsinline preload="metadata" style="max-width:100%;border-radius:10px"></video>' : '<img data-foto="' + U.esc(x.foto) + '" data-ver="' + U.esc(x.foto) + '">';
+        if (x.apagada_em) return '<div class="bal apagada' + (x.from_id === a ? ' eu' : '') + '"><i>🚫 Mensagem apagada ' + (x.apagada_por && x.apagada_por !== x.from_id ? 'pela administração' : 'por quem enviou') + ' em ' + U.dataHora(x.apagada_em) + '</i><small>' + U.dataHora(x.created_at) + '</small></div>';
+        if (x.temporaria) fot = '<button class="s" data-admtmp="' + x.id + '">⏱ ' + (x.midia_tipo === 'video' ? 'Vídeo' : 'Foto') + ' temporária · ' + (x.vista_em ? 'aberta ' + U.dataHora(x.vista_em) : 'não aberta') + ' — ver</button>';
+        var oc = x.oculta_de && x.oculta_de.length ? '<span class="mu sm"> · 🙈 escondida por ' + x.oculta_de.length + '</span>' : '';
+        return '<div class="bal' + (x.from_id === a ? ' eu' : '') + (x.audio ? ' com-aud' : '') + '">' + oc + fot + (x.audio ? FLAudio.bolha(x.audio, x.audio_ms) : '') + (x.texto ? U.esc(x.texto) : '') + '<small>' + U.dataHora(x.created_at) + '</small></div>';
+      }).join('') : '<div class="vazio">Sem mensagens (podem ter sido apagadas com a conta).</div>') + '</div>';
+      FL.preencher(box); FLAudio.preencher(sb, box);
+      U.$$('[data-admtmp]', box).forEach(function (b) { b.onclick = function () {   /* ADM vê a temporária enquanto o arquivo existir (sem marcar como aberta) */
+        sb.rpc('fl_abrir_temp', { p_id: b.dataset.admtmp }).then(function (r) { if (r.error) return aviso(/FL_TEMP_VISTA/.test(r.error.message || '') ? 'Já foi aberta e o arquivo foi apagado.' : FL.erro(r.error)); if (r.data.tipo === 'video') { var mv = modal('<video data-video="' + U.esc(r.data.path) + '" controls playsinline style="width:100%"></video>', { titulo: 'Vídeo temporário' }); FL.preencher(mv.el); } else FL.verFoto(r.data.path); });
+      }; });
+    }).catch(function (e) { U.$('.mdl-b', m.el).innerHTML = '<div class="vazio">' + U.esc(FL.erro(e)) + '</div>'; });
+  }
+
+  /* ================= SEGURANÇA (prints, filtro de números, banidos) ================= */
+  function abaSeguranca() {
+    var mn = casca('Segurança', chips([['prints', '📵 Prints/gravações'], ['filtro', '🔢 Filtro (números/idade)'], ['suporte', '✉️ Suporte'], ['banidos', '⛔ E-mails banidos'], ['cpfs', '🪪 CPFs banidos']], S.seg, 's') + '<div id="lst">' + carreg + '</div>');
+    U.$$('[data-s]', mn).forEach(function (b) { b.onclick = function () { S.seg = b.dataset.s; abaSeguranca(); }; });
+    var el = U.$('#lst');
+    if (S.seg === 'suporte') return abaSuporte(el);
+    if (S.seg === 'cpfs') return abaCpfs(el);
+    if (S.seg === 'banidos') {
+      sb.from('fl_banned_emails').select('*').order('created_at', { ascending: false }).limit(500).then(function (r) {
+        if (r.error) throw r.error; var l = r.data || [];
+        el.innerHTML = '<div class="card"><div class="row"><input id="be" type="email" placeholder="Banir um e-mail manualmente"><button class="s r" id="bb" style="flex:0 0 auto">⛔ Banir</button></div><p class="mu sm">E-mail banido não consegue criar conta nem entrar.</p></div>' +
+          (l.length ? '<div class="card">' + l.map(function (b) { return '<div class="between" style="padding:8px 0;border-top:1px solid var(--bd)"><div><b>' + U.esc(b.email) + '</b><div class="mu sm">' + U.dataHora(b.created_at) + (b.motivo ? ' · ' + U.esc(b.motivo) : '') + '</div></div><button class="s" data-ub="' + U.esc(b.email) + '">Desbanir</button></div>'; }).join('') + '</div>' : '<div class="vazio">Nenhum e-mail banido.</div>');
+        U.$('#bb').onclick = function () { var e = U.$('#be').value.trim(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return aviso('E-mail inválido.'); dlg('Banir ' + e + ' para sempre?', 'Banir', true).then(function (ok) { if (ok) sb.rpc('fl_admin_ban_email', { p_email: e, p_motivo: 'banido manualmente' }).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); toast('Banido.'); abaSeguranca(); }); }); };
+        U.$$('[data-ub]', el).forEach(function (b) { b.onclick = function () { dlg('Desbanir ' + b.dataset.ub + '? A conta (se ainda existir) volta a entrar e é reaprovada.', 'Desbanir').then(function (ok) { if (ok) sb.rpc('fl_admin_unban', { p_email: b.dataset.ub }).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); toast('Desbanido.'); abaSeguranca(); }); }); }; });
+      }).catch(falha(el));
+      return;
+    }
+    var tabela = S.seg === 'prints' ? 'fl_screen_events' : 'fl_filter_hits', prints = S.seg === 'prints';
+    sb.from(tabela).select('*').order('created_at', { ascending: false }).limit(300).then(function (r) {
+      if (r.error) throw r.error; var l = r.data || [], cont = {};
+      var ultPlat = {};
+      l.forEach(function (x) { cont[x.user_id] = (cont[x.user_id] || 0) + 1; if (!(x.user_id in ultPlat)) ultPlat[x.user_id] = x.plataforma; });
+      return perfis(l.map(function (x) { return x.user_id; })).then(function (mp) {
+        var ems = Object.keys(mp).map(function (id) { return (mp[id].email || '').toLowerCase(); }).filter(Boolean);
+        return (prints && ems.length ? sb.from('fl_banned_emails').select('email').in('email', ems) : Promise.resolve({ data: [] })).then(function (rb) {
+        var ban = {}; (rb.data || []).forEach(function (b) { ban[b.email] = 1; });
+        var banido = function (id) { return !!(mp[id] && mp[id].email && ban[mp[id].email.toLowerCase()]); };
+        var temPerfil = function (id) { return mp[id] && mp[id].apelido !== '(sem perfil)'; };
+        /* Bloquear (temporário) / Desbloquear / Banir (permanente): iguais para IPHONE e ANDROID; só o ADM decide */
+        var botoesAdm = function (id) {
+          if (!prints || !mp[id]) return '';
+          if (banido(id)) return ' <span class="tag e">⛔ BANIDO</span>';
+          return (temPerfil(id) ? (mp[id].status === 'bloqueado' ? ' <span class="tag e">🚫 BLOQUEADO</span> <button class="s" data-dbq="' + id + '">↩️ Desbloquear</button>' : ' <button class="s r" data-bq="' + id + '">🚫 Bloquear</button>') : '') +
+            ' <button class="s r" data-bn="' + id + '">⛔ Banir</button>';
+        };
+        var top = Object.keys(cont).sort(function (a, b) { return cont[b] - cont[a]; }).slice(0, 10);
+        el.innerHTML = (prints ? '<div class="banner i">📸 <b>1.8: print e gravação de tela LIBERADOS.</b> O app não bloqueia, não avisa e não registra mais; a lista abaixo é só o histórico de antes.</div><div class="banner i">🛡️ <b>ANDROID — BLOQUEADO</b>: no app Android a tela fica preta (FLAG_SECURE) e o app registra o print (Android 14+) e a gravação (Android 15+).<br>⚠️ <b>IPHONE / NAVEGADOR — SUSPEITA (NÃO CONFIRMADO)</b>: lá não dá para bloquear nem detectar com certeza (no PC só atalhos de print do teclado); o print pode ter acontecido ou não.<br>Nada é bloqueado ou banido automaticamente: só o ADM decide.</div>' : '<div class="banner i">Tentativas de publicar números (texto, fotos ou vídeos) e imagens com crianças/menores (linhas "idade-…") barradas no aparelho. O banco também bloqueia números por conta própria.</div>') +
+          (top.length ? '<div class="card"><h3>Quem mais tentou</h3>' + top.map(function (id) { return '<div class="between" style="padding:6px 0;flex-wrap:wrap;gap:6px"><span>' + nm(mp, id) + ' <span class="mu sm">' + U.esc((mp[id] || {}).email || '') + '</span></span><span><b>' + cont[id] + '</b>× ' + (temPerfil(id) ? '<button class="s" data-msg="' + id + '" data-tp="' + (prints ? (ultPlat[id] === 'ios-web' ? 'print_iphone' : 'print') : 'livre') + '">✉️ Enviar mensagem</button> ' : '') + (prints ? botoesAdm(id) : '<button class="s r" data-bn="' + id + '">⛔ Banir</button>') + '</span></div>'; }).join('') + '</div>' : '') +
+          (l.length ? '<div class="card">' + l.map(function (x) {
+            var rot = prints ? FL.rotuloPlataforma(x.plataforma) : null;
+            return '<div class="seg-item" style="padding:8px 0;border-top:1px solid var(--bd)">' + (rot ? '<div class="plat ' + rot.cls + '">' + U.esc(rot.txt) + '</div>' : '') + '<b>' + nm(mp, x.user_id) + '</b> <span class="mu sm">' + U.dataHora(x.created_at) + '</span><br><span class="sm">' + (prints ? (x.tipo === 'gravacao' ? '🎥 Gravação de tela' : '📸 Print') + (x.tela ? ' · tela: ' + U.esc(x.tela) : '') : U.esc(x.onde) + ': <code>' + U.esc(x.trecho || '') + '</code>') + '</span><div class="wrap" style="margin-top:6px">' + (temPerfil(x.user_id) ? '<button class="s" data-msg="' + x.user_id + '" data-tp="' + (prints ? (x.plataforma === 'ios-web' ? 'print_iphone' : 'print') : 'livre') + '">✉️ Enviar mensagem</button>' : '') + botoesAdm(x.user_id) + '</div></div>';
+          }).join('') + '</div>' : '<div class="vazio">Nada registrado.</div>');
+        U.$$('[data-bn]', el).forEach(function (b) { b.onclick = function () { banir(mp[b.dataset.bn] || { id: b.dataset.bn }, abaSeguranca); }; });
+        U.$$('[data-bq]', el).forEach(function (b) { b.onclick = function () { bloquearConta(mp[b.dataset.bq], true); }; });
+        U.$$('[data-dbq]', el).forEach(function (b) { b.onclick = function () { bloquearConta(mp[b.dataset.dbq], false); }; });
+        U.$$('[data-msg]', el).forEach(function (b) { b.onclick = function () { enviarMensagem(mp[b.dataset.msg], b.dataset.tp || (prints ? 'print' : 'livre')); }; });
+        });
+      });
+    }).catch(falha(el));
+  }
+  /* bloqueio temporário (reversível) pelo servidor: fl_admin_bloquear só aceita ADM */
+  function bloquearConta(c, bloquear) {
+    if (!c) return;
+    var nome = c.apelido || c.email || 'esta conta';
+    dlg(bloquear ? 'Bloquear ' + nome + '? Suspensão temporária: o perfil não consegue usar o app até vocês desbloquearem. O e-mail NÃO é banido.' : 'Desbloquear ' + nome + '? O perfil volta a usar o app.', bloquear ? 'Bloquear' : 'Desbloquear', bloquear).then(function (ok) {
+      if (!ok) return;
+      sb.rpc('fl_admin_bloquear', { p_user: c.id, p_bloquear: bloquear }).then(function (r) {
+        if (r.error) return aviso(FL.erro(r.error));
+        toast(bloquear ? 'Conta bloqueada.' : 'Conta desbloqueada.'); abaSeguranca();
+      });
+    });
+  }
+
+  /* ================= FIRELOVE SUPORTE (1.4): mensagens oficiais para o perfil ================= */
+  var MODELOS = {
+    print_iphone: 'Aviso: identificamos uma possível tentativa de print ou gravação de tela no seu iPhone. Lembramos que é proibido registrar o conteúdo de outros perfis. Se repetir, sua conta pode ser bloqueada.',
+    print: '⚠️ Aviso: detectamos tentativa de print/gravação de tela na conta de vocês. Isso é proibido no FireLove (Termos, item 5) para proteger a privacidade dos outros perfis. A tentativa ficou registrada. Se acontecer de novo, a conta pode ser banida.',
+    ultimo: '⛔ Último aviso antes do banimento: registramos novas violações das regras do FireLove na conta de vocês. Na próxima violação, a conta será banida e o e-mail bloqueado para sempre.',
+    livre: ''
+  };
+  function enviarMensagem(c, modelo) {
+    if (!c || !c.id) return aviso('Perfil não encontrado.');
+    modelo = MODELOS.hasOwnProperty(modelo) ? modelo : 'print';
+    var m = modal('<div id="shist" class="sup-hist"><span class="spin"></span></div>' +
+      '<label>Modelo</label><div class="wrap" id="smod">' + [['print', '📵 Aviso de print/gravação'], ['print_iphone', '📱 Suspeita no iPhone'], ['ultimo', '⛔ Último aviso'], ['livre', '✍️ Texto livre']].map(function (x) { return '<button class="chip' + (x[0] === modelo ? ' on' : '') + '" data-md="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
+      '<label>Mensagem (o perfil vê como <b>FireLove Suporte ✔ OFICIAL</b>, com aviso na próxima abertura do app até tocar "Li e entendi")</label><textarea id="stx" maxlength="2000" style="min-height:130px">' + U.esc(MODELOS[modelo]) + '</textarea>' +
+      '<button class="b" id="senv">✉️ Enviar</button>', { titulo: 'Mensagem para ' + (c.apelido || 'perfil') });
+    var hist = function () {
+      sb.from('fl_support_msgs').select('*').eq('user_id', c.id).order('created_at', { ascending: false }).limit(20).then(function (r) {
+        var l = (r.data || []).reverse(), box = U.$('#shist', m.el); if (!box) return;
+        box.innerHTML = l.length ? l.map(function (x) {
+          return '<div class="sup-msg' + (x.de_adm ? '' : ' resp') + '"><b class="sm">' + (x.de_adm ? '🔥 Suporte' : '💬 ' + U.esc(c.apelido || 'Perfil')) + '</b><p>' + U.esc(x.texto) + '</p><span class="mu sm">' + U.dataHora(x.created_at) + (x.de_adm ? (x.lida_em ? ' · ✓ Li e entendi em ' + U.dataHora(x.lida_em) : ' · ainda não confirmou') : '') + '</span></div>';
+        }).join('') : '<p class="mu sm">Nenhuma mensagem com este perfil ainda.</p>';
+        var resp = l.filter(function (x) { return !x.de_adm && !x.lida_em; }).map(function (x) { return x.id; });
+        if (resp.length) sb.from('fl_support_msgs').update({ lida_em: new Date().toISOString() }).in('id', resp).then(function () {});
+      });
+    };
+    hist();
+    U.$$('[data-md]', m.el).forEach(function (b) { b.onclick = function () { U.$$('[data-md]', m.el).forEach(function (x) { x.classList.toggle('on', x === b); }); U.$('#stx', m.el).value = MODELOS[b.dataset.md]; m.modelo = b.dataset.md; U.$('#stx', m.el).focus(); }; });
+    m.modelo = modelo;
+    U.$('#senv', m.el).onclick = function () {
+      var t = U.$('#stx', m.el).value.trim(); if (!t) return toast('Escreva a mensagem.');
+      U.$('#senv', m.el).disabled = true;
+      sb.from('fl_support_msgs').insert({ user_id: c.id, de_adm: true, modelo: m.modelo, texto: t }).then(function (r) {
+        U.$('#senv', m.el).disabled = false;
+        if (r.error) return aviso(FL.erro(r.error));
+        toast('Mensagem enviada ao perfil.'); U.$('#stx', m.el).value = ''; hist();
+      });
+    };
+  }
+  /* lista de conversas do Suporte (respostas dos casais em destaque) */
+  function abaSuporte(el) {
+    sb.from('fl_support_msgs').select('id,user_id,de_adm,texto,lida_em,created_at').order('created_at', { ascending: false }).limit(300).then(function (r) {
+      if (r.error) throw r.error;
+      var por = {}, ordem = [];
+      (r.data || []).forEach(function (x) { if (!por[x.user_id]) { por[x.user_id] = { ult: x, resp: 0, pend: 0 }; ordem.push(x.user_id); } if (!x.de_adm && !x.lida_em) por[x.user_id].resp++; if (x.de_adm && !x.lida_em) por[x.user_id].pend++; });
+      return perfis(ordem).then(function (mp) {
+        el.innerHTML = '<div class="banner i">Mensagens oficiais "FireLove Suporte". Para mandar uma nova, use ✉️ em Perfis, Prints/gravações ou Filtro. Os perfis podem responder.</div>' +
+          (ordem.length ? '<div class="card">' + ordem.map(function (id) {
+            var o = por[id];
+            return '<div class="between" style="padding:8px 0;border-top:1px solid var(--bd);cursor:pointer" data-sup="' + id + '"><div style="min-width:0"><b>' + nm(mp, id) + '</b>' + (o.resp ? ' <span class="tag e">' + o.resp + ' resposta(s) nova(s)</span>' : '') + (o.pend ? ' <span class="tag w">não confirmou</span>' : '') +
+              '<div class="mu sm" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (o.ult.de_adm ? 'Suporte: ' : 'Perfil: ') + U.esc(o.ult.texto) + '</div></div><span class="mu sm">' + U.quando(o.ult.created_at) + '</span></div>';
+          }).join('') + '</div>' : '<div class="vazio">Nenhuma mensagem enviada ainda.</div>');
+        U.$$('[data-sup]', el).forEach(function (d) { d.onclick = function () { enviarMensagem(mp[d.dataset.sup] || { id: d.dataset.sup }, 'livre'); }; });
+      });
+    }).catch(falha(el));
+  }
+  /* aviso no painel aberto: tentativa nova de print/gravação, com o rótulo da plataforma (só aviso; nada automático) */
+  var PR_VISTOS = null;
+  function conferirPrints() {
+    return sb.from('fl_screen_events').select('id,user_id,tipo,plataforma').gt('created_at', new Date(Date.now() - 864e5).toISOString()).order('created_at', { ascending: false }).limit(200).then(function (r) {
+      var l = r.data || [], primeira = PR_VISTOS === null; if (primeira) PR_VISTOS = {};
+      var novos = l.filter(function (x) { return !PR_VISTOS[x.id]; }); l.forEach(function (x) { PR_VISTOS[x.id] = 1; });
+      if (primeira || !novos.length) return;
+      var rot = FL.rotuloPlataforma(novos[0].plataforma);
+      var txt = (novos[0].tipo === 'gravacao' ? '🎥 Gravação de tela' : '📸 Print') + ' — ' + rot.txt + (novos.length > 1 ? ' (+' + (novos.length - 1) + ')' : '');
+      tocarSom(); if (NATIVE) { try { FLNative.alerta(); } catch (e) {} }
+      try { if (!NATIVE && window.Notification && Notification.permission === 'granted' && document.hidden) new Notification('FireLove Admin', { body: txt, icon: 'icon-admin-192.png' }); } catch (e) {}
+      var b = document.createElement('div'); b.className = 'alerta-pag pr-' + rot.cls; b.innerHTML = '<b>' + U.esc(txt) + '</b><span class="mu sm">Tentativa registrada — toque para ver em Segurança (o ADM decide)</span>';
+      b.onclick = function () { b.remove(); S.seg = 'prints'; abrir('seguranca'); };
+      document.body.appendChild(b); setTimeout(function () { if (b.parentNode) b.remove(); }, 20000);
+      if (S.tab === 'seguranca' && S.seg === 'prints' && !document.querySelector('.mdl')) abaSeguranca();
+    }).catch(function () {});
+  }
+  var SUP_VISTOS = null;
+  function conferirSuporte() {
+    return sb.from('fl_support_msgs').select('id,user_id').eq('de_adm', false).is('lida_em', null).limit(200).then(function (r) {
+      var ids = (r.data || []).map(function (x) { return x.id; }), primeira = SUP_VISTOS === null; if (primeira) SUP_VISTOS = {};
+      var novos = ids.filter(function (id) { return !SUP_VISTOS[id]; }); ids.forEach(function (id) { SUP_VISTOS[id] = 1; });
+      if (primeira || !novos.length) return;
+      tocarSom(); if (NATIVE) { try { FLNative.alerta(); } catch (e) {} }
+      var b = document.createElement('div'); b.className = 'alerta-pag'; b.innerHTML = '<b>✉️ ' + novos.length + ' resposta(s) nova(s) ao Suporte</b><span class="mu sm">Toque para ver</span>';
+      b.onclick = function () { b.remove(); S.seg = 'suporte'; abrir('seguranca'); };
+      document.body.appendChild(b); setTimeout(function () { if (b.parentNode) b.remove(); }, 20000);
+    }).catch(function () {});
+  }
+
+  /* ================= PAGAMENTOS ================= */
+  var NOMEPG = { pendente: 'Gerado (não pago)', aguardando: 'Cliente disse que pagou', pago: 'Pago', cancelado: 'Cancelado', estornado: 'Estornado' };
+  function abaPagamentos() {
+    var mn = casca('Pagamentos', '<div class="card">' + chips([['abertos', 'Em aberto'], ['aguardando', 'Disseram que pagaram'], ['pago', 'Pagos'], ['cancelado', 'Cancelados/estornados'], ['todos', 'Todos']], S.filtroPag, 'f') +
+      '<input id="bq" placeholder="Buscar perfil ou código do pedido"></div><div id="lst">' + carreg + '</div>');
+    U.$$('[data-f]', mn).forEach(function (b) { b.onclick = function () { S.filtroPag = b.dataset.f; abaPagamentos(); }; });
+    var q = sb.from('fl_payments').select('*').order('created_at', { ascending: false }).limit(300);
+    if (S.filtroPag === 'abertos') q = q.in('status', ['pendente', 'aguardando']);
+    else if (S.filtroPag === 'cancelado') q = q.in('status', ['cancelado', 'estornado']);
+    else if (S.filtroPag !== 'todos') q = q.eq('status', S.filtroPag);
+    q.then(function (r) {
+      if (r.error) throw r.error;
+      var todos = r.data || [];
+      var desenhar = function () {
+        var b = (U.$('#bq').value || '').trim().toLowerCase();
+        var l = todos.filter(function (p) { return !b || (p.apelido || '').toLowerCase().indexOf(b) >= 0 || (p.txid || '').toLowerCase().indexOf(b) >= 0; });
+        U.$('#lst').innerHTML = l.length ? '<div class="lista2">' + l.map(function (p) {
+          var tg = { pendente: 'g', aguardando: 'w', pago: 'ok', cancelado: 'g', estornado: 'e' }[p.status];
+          return '<div class="card"><div class="between"><b>' + U.esc(p.apelido || 'perfil excluído') + '</b><span class="tag ' + tg + '">' + NOMEPG[p.status] + '</span></div>' +
+            '<div>' + U.esc(p.plano_nome) + ' · <b>' + U.money(p.valor) + '</b> · ' + p.dias + ' dias</div><div class="mu sm">Pedido ' + U.esc(p.txid) + ' · PIX manual</div>' +
+            '<div class="mu sm">Criado ' + U.dataHora(p.created_at) + (p.informado_em ? ' · avisou pagamento ' + U.dataHora(p.informado_em) : '') + (p.comprovante_em ? ' · 📎 comprovante ' + U.dataHora(p.comprovante_em) : '') + (p.pago_em ? ' · pago ' + U.dataHora(p.pago_em) : '') + '</div>' + (p.obs ? '<div class="mu sm">' + U.esc(p.obs) + '</div>' : '') +
+            '<div class="wrap" style="margin-top:8px">' + (p.status === 'pendente' || p.status === 'aguardando' ? '<button class="s p" data-ok="' + p.id + '">✓ Confirmar pagamento</button><button class="s" data-cn="' + p.id + '">Cancelar</button>' : '') +
+            (p.status === 'pago' ? '<button class="s r" data-es="' + p.id + '">Estornar</button>' : '') +
+            (p.comprovante ? '<button class="s" data-cv="' + p.id + '">📎 Ver comprovante</button>' : '') + '</div></div>';
+        }).join('') + '</div>' : '<div class="vazio">Nenhum pagamento.</div>';
+        var pg = function (id) { return todos.filter(function (x) { return x.id === id; })[0]; };
+        U.$$('[data-ok]').forEach(function (bt) { bt.onclick = function () { var p = pg(bt.dataset.ok); dlg('Confirmar ' + U.money(p.valor) + ' de ' + (p.apelido || '') + '?\n\nConfira no seu banco se o PIX (pedido ' + p.txid + ') caiu. O Premium de ' + p.dias + ' dias é liberado na hora.', 'Confirmar e liberar').then(function (ok) { if (ok) sb.rpc('fl_confirm_payment', { p_id: p.id }).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); toast('Pago! Premium liberado.'); abaPagamentos(); }); }); }; });
+        U.$$('[data-cn]').forEach(function (bt) { bt.onclick = function () { dlg('Cancelar este pedido?', 'Cancelar pedido', true, 'Voltar').then(function (ok) { if (ok) sb.rpc('fl_cancel_payment', { p_id: bt.dataset.cn, p_estornar: false }).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); abaPagamentos(); }); }); }; });
+        U.$$('[data-cv]').forEach(function (bt) { bt.onclick = function () { verComprovante(pg(bt.dataset.cv)); }; });
+        U.$$('[data-es]').forEach(function (bt) { bt.onclick = function () { var p = pg(bt.dataset.es); dlg('Marcar como estornado? Os ' + p.dias + ' dias de Premium deste pagamento são retirados. (A devolução do dinheiro você faz no seu banco.)', 'Estornar', true, 'Voltar').then(function (ok) { if (ok) sb.rpc('fl_cancel_payment', { p_id: p.id, p_estornar: true }).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); abaPagamentos(); }); }); }; });
+      };
+      U.$('#bq').oninput = desenhar; desenhar();
+    }).catch(falha(U.$('#lst')));
+  }
+
+  function verComprovante(p) {
+    if (!p || !p.comprovante) return;
+    carregando(true, 'Abrindo comprovante...');
+    sb.storage.from('fl-comprovantes').createSignedUrl(p.comprovante, 600).then(function (r) {
+      carregando(false);
+      if (r.error) throw r.error;
+      var url = r.data.signedUrl, pdf = /\.pdf$/i.test(p.comprovante);
+      var m = modal('<p class="mu sm" style="margin:0 0 8px">' + U.esc(p.apelido || '') + ' · ' + U.esc(p.plano_nome) + ' · ' + U.money(p.valor) + ' · pedido ' + U.esc(p.txid) + '<br>Enviado ' + U.dataHora(p.comprovante_em) + '</p>' +
+        (pdf ? '<button class="b" id="cvp">📄 Abrir PDF</button>' : '<img src="' + U.esc(url) + '" style="width:100%;border-radius:10px;background:#fff">'), { titulo: '📎 Comprovante' });
+      if (pdf) U.$('#cvp', m.el).onclick = function () { if (NATIVE && FLNative.abrir) FLNative.abrir(url); else window.open(url, '_blank'); };
+    }).catch(function (e) { carregando(false); aviso(FL.erro(e)); });
+  }
+
+  /* ================= AVISO DE PAGAMENTO NOVO =================
+     Painel aberto (APK, web, iPhone): Supabase Realtime (UPDATE em fl_payments com status 'aguardando') + conferência
+     a cada 60 s. Mostra alerta na tela + som; no APK também notificação do Android (FLNative.notificar).
+     APK fechado: PagamentosJob nativo a cada ~15 min (token de aparelho registrado abaixo). */
+  var VISTOS = {}, somCtx = null, vigiando = false;
+  try { VISTOS = JSON.parse(SafeLS.getItem('fl-adm-vistos') || '{}') || {}; } catch (e) { VISTOS = {}; }
+  function marcarVisto(id) {
+    VISTOS[id] = Date.now();
+    var ks = Object.keys(VISTOS); if (ks.length > 200) ks.sort(function (a, b) { return VISTOS[a] - VISTOS[b]; }).slice(0, ks.length - 200).forEach(function (k) { delete VISTOS[k]; });
+    SafeLS.setItem('fl-adm-vistos', JSON.stringify(VISTOS));
+  }
+  function destravarSom() { try { if (!somCtx) { var C = window.AudioContext || window.webkitAudioContext; if (C) somCtx = new C(); } if (somCtx && somCtx.state === 'suspended') somCtx.resume(); } catch (e) {} }
+  ['touchstart', 'click', 'keydown'].forEach(function (ev) { document.addEventListener(ev, destravarSom, { passive: true }); });
+  function tocarSom() {
+    destravarSom(); if (!somCtx) return;
+    try {
+      [[880, 0], [1175, 0.18], [1568, 0.36]].forEach(function (n) {
+        var o = somCtx.createOscillator(), g = somCtx.createGain(), t = somCtx.currentTime + n[1];
+        o.type = 'sine'; o.frequency.value = n[0]; o.connect(g); g.connect(somCtx.destination);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+        o.start(t); o.stop(t + 0.32);
+      });
+    } catch (e) {}
+  }
+  function textoPagamento(p) { return '💰 Novo pagamento: ' + (p.apelido || 'perfil') + ' – ' + U.money(p.valor) + ' (' + (p.plano_nome || '') + ')'; }
+  function novoPagamento(p, silencioso) {
+    if (!p || !p.id || p.status !== 'aguardando' || VISTOS[p.id]) return;
+    marcarVisto(p.id);
+    if (silencioso) return;
+    var txt = textoPagamento(p);
+    tocarSom();
+    if (NATIVE) { try { FLNative.alerta(); } catch (e) {} try { if (FLNative.notificar) FLNative.notificar(p.id, 'FireLove Admin', txt); } catch (e) {} }
+    else if (navigator.vibrate) { try { navigator.vibrate([200, 100, 200]); } catch (e) {} }
+    try { if (!NATIVE && window.Notification && Notification.permission === 'granted' && document.hidden) new Notification('FireLove Admin', { body: txt, icon: 'icon-admin-192.png' }); } catch (e) {}
+    var b = document.createElement('div');
+    b.className = 'alerta-pag'; b.innerHTML = '<b>' + U.esc(txt) + '</b><span class="mu sm">Toque para ver em Pagamentos</span>';
+    b.onclick = function () { b.remove(); S.filtroPag = 'aguardando'; abrir('pagamentos'); };
+    document.body.appendChild(b); setTimeout(function () { if (b.parentNode) b.remove(); }, 20000);
+    if (S.tab === 'pagamentos' && !document.querySelector('.mdl')) abaPagamentos();
+  }
+  function conferirPagamentos(silencioso) {
+    return sb.from('fl_payments').select('id,apelido,plano_nome,valor,status,informado_em').eq('status', 'aguardando')
+      .gt('informado_em', new Date(Date.now() - 3 * 864e5).toISOString()).order('informado_em', { ascending: true }).limit(50)
+      .then(function (r) { (r.data || []).forEach(function (p) { novoPagamento(p, silencioso); }); });
+  }
+  function vigiarPagamentos() {
+    if (vigiando) return; vigiando = true;
+    var primeira = !SafeLS.getItem('fl-adm-vistos');
+    conferirPagamentos(primeira).catch(function () {}).then(function () {   // 1ª vez neste aparelho: o que já estava aguardando não toca
+      SafeLS.setItem('fl-adm-vistos', JSON.stringify(VISTOS));
+      sb.channel('fl-adm-pagamentos').on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'fl_payments', filter: 'status=eq.aguardando' },
+        function (ev) { novoPagamento(ev.new); }).subscribe();
+      setInterval(function () { if (S.logado) { conferirPagamentos(false); conferirRevisao(); conferirSuporte(); conferirPrints(); } }, 60000);
+      conferirRevisao(); conferirSuporte(); conferirPrints();
+      document.addEventListener('visibilitychange', function () { if (!document.hidden && S.logado) conferirPagamentos(false); });
+    });
+  }
+  window.flAbrirAba = function (t) { if (S.logado) { if (t === 'pagamentos') S.filtroPag = 'aguardando'; abrir(t); } else S.tab = t; };
+  window.flNotifMudou = function () { if (S.tab === 'ajustes') abaAjustes(); };
+  function avisosInfo() { try { return JSON.parse(FLNative.avisosInfo()); } catch (e) { return null; } }
+  /* APK admin: registra este celular para a checagem com o app fechado (token próprio, não o login) */
+  function ativarAvisosAparelho(forcar) {
+    if (!NATIVE || !FLNative.avisosAtivar) return Promise.resolve(false);
+    if (!forcar && FLNative.avisosToken()) return Promise.resolve(true);
+    return sb.rpc('fl_admin_device_register', { p_nome: 'Android ' + (FLNative.versao ? FLNative.versao() : '') }).then(function (r) {
+      if (r.error || !r.data) return false;
+      FLNative.avisosAtivar(r.data, FL_CFG.url, FL_CFG.key); return true;
+    });
+  }
+  function desativarAvisosAparelho() {
+    if (!NATIVE || !FLNative.avisosToken) return Promise.resolve();
+    var t = FLNative.avisosToken(); FLNative.avisosDesativar();
+    return t ? sb.rpc('fl_admin_device_revoke', { p_token: t }).then(function () {}, function () {}) : Promise.resolve();
+  }
+  function cardAvisos() {
+    if (NATIVE && FLNative.avisosInfo) {
+      var i = avisosInfo() || {};
+      return '<div class="card"><h3>🔔 Avisos de pagamento neste celular</h3>' +
+        '<p>' + (i.ativo ? (i.permitido ? '<span class="tag ok">Ligado</span>' : '<span class="tag e">Notificações bloqueadas no Android</span>') : '<span class="tag w">Desligado</span>') + '</p>' +
+        '<p class="mu sm">Com o painel aberto o aviso é na hora. Com o app fechado o Android confere a cada ~15 min (economia de bateria pode atrasar mais; se o aviso não vier, tire o FireLove Admin da otimização de bateria).' + (i.ultima ? ' Última conferência: ' + U.dataHora(i.ultima) + '.' : '') + '</p>' +
+        (i.ativo && !i.permitido ? '<button class="b" id="avp">Permitir notificações</button>' : '') +
+        (i.ativo ? '<button class="b b2" id="avt">Testar aviso</button><button class="b b3" id="avd">Desligar avisos</button>' : '<button class="b" id="ava">Ligar avisos</button>') + '</div>';
+    }
+    return '<div class="card"><h3>🔔 Avisos de pagamento</h3><p class="mu sm">Com este painel aberto, quando um perfil tocar em "Já paguei" aparece um alerta na tela com som. Com o painel fechado não há aviso no iPhone/navegador — para isso use o APK do painel no Android.</p><button class="b b2" id="avs">🔊 Testar som</button>' +
+      (window.Notification && Notification.permission === 'default' ? '<button class="b" id="avn">Permitir notificações deste navegador</button>' : '') + '</div>';
+  }
+  function ligarCardAvisos() {
+    var on = function (id, fn) { var e = U.$(id); if (e) e.onclick = fn; };
+    on('#avp', function () { FLNative.pedirNotificacoes(); });
+    on('#avt', function () { FLNative.testarAviso(); toast('Aviso de teste enviado.'); });
+    on('#ava', function () { ativarAvisosAparelho(true).then(function (ok) { if (!ok) return aviso('Não consegui ligar os avisos agora.'); if (!(avisosInfo() || {}).permitido) FLNative.pedirNotificacoes(); toast('Avisos ligados.'); abaAjustes(); }); });
+    on('#avd', function () { desativarAvisosAparelho().then(function () { toast('Avisos desligados.'); abaAjustes(); }); });
+    on('#avs', function () { tocarSom(); });
+    on('#avn', function () { Notification.requestPermission().then(function () { abaAjustes(); }); });
+  }
+  function soDigitosWhats(v) {
+    var d = String(v || '').replace(/[^0-9]/g, '');
+    if (!d) return '';
+    if (d.length === 10 || d.length === 11) d = '55' + d;   // DDD + número: Brasil
+    return d;
+  }
+
+  /* ================= PLANOS ================= */
+  function abaPlanos() {
+    var mn = casca('Planos', carreg);
+    sb.from('fl_plans').select('*').order('ordem').then(function (r) {
+      if (r.error) throw r.error;
+      var l = r.data || [];
+      mn.innerHTML = '<div class="banner i">Os perfis veem só os planos ativos. Alterar preço não muda pedidos já gerados.</div>' + l.map(function (p) {
+        return '<div class="card" data-p="' + U.esc(p.id) + '"><div class="row"><div><label>Nome</label><input class="pn" value="' + U.esc(p.nome) + '"></div><div style="flex:0 0 90px"><label>Dias</label><input class="pd" type="number" value="' + p.dias + '"></div><div style="flex:0 0 110px"><label>Preço R$</label><input class="pp" inputmode="decimal" value="' + Number(p.preco).toFixed(2).replace('.', ',') + '"></div></div>' +
+          '<div class="between" style="margin-top:10px"><label style="display:flex;margin:0;color:var(--tx)"><input type="checkbox" class="pa"' + (p.ativo ? ' checked' : '') + '>Ativo</label><div class="row" style="flex:0 0 auto"><button class="s r" data-del>Excluir</button><button class="s p" data-sv>Salvar</button></div></div></div>';
+      }).join('') + '<button class="b b2" id="pnv">➕ Novo plano</button>';
+      U.$$('[data-p]', mn).forEach(function (el) {
+        var id = el.dataset.p;
+        U.$('[data-sv]', el).onclick = function () {
+          var d = { nome: U.$('.pn', el).value.trim(), dias: parseInt(U.$('.pd', el).value, 10), preco: parseFloat(U.$('.pp', el).value.replace(/\./g, '').replace(',', '.')), ativo: U.$('.pa', el).checked };
+          if (!d.nome || !(d.dias > 0) || !(d.preco > 0)) return aviso('Preencha nome, dias e preço.');
+          sb.from('fl_plans').update(d).eq('id', id).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); toast('Plano salvo.'); abaPlanos(); });
+        };
+        U.$('[data-del]', el).onclick = function () { dlg('Excluir este plano? (Para só esconder, desmarque "Ativo".)', 'Excluir', true).then(function (ok) { if (ok) sb.from('fl_plans').delete().eq('id', id).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); abaPlanos(); }); }); };
+      });
+      U.$('#pnv').onclick = function () {
+        perguntar('Novo plano', [{ id: 'n', rotulo: 'Nome (ex.: Semestral)' }, { id: 'd', rotulo: 'Dias', tipo: 'number' }, { id: 'p', rotulo: 'Preço R$ (ex.: 35,90)' }], 'Criar').then(function (v) {
+          if (!v) return; var d = { id: 'p' + Date.now().toString(36), nome: v.n.trim(), dias: parseInt(v.d, 10), preco: parseFloat(v.p.replace(/\./g, '').replace(',', '.')), ativo: true, ordem: l.length + 1 };
+          if (!d.nome || !(d.dias > 0) || !(d.preco > 0)) return aviso('Preencha nome, dias e preço.');
+          sb.from('fl_plans').insert(d).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); abaPlanos(); });
+        });
+      };
+    }).catch(falha(mn));
+  }
+
+  /* ================= AJUSTES ================= */
+  function abaAjustes() {
+    var mn = casca('Ajustes', carreg);
+    sb.from('fl_settings').select('*').eq('id', 1).single().then(function (r) {
+      if (r.error) throw r.error;
+      var c = r.data;
+      mn.innerHTML = '<div class="lista2"><div class="card"><h3>💠 Sua chave PIX (recebimento)</h3><p class="mu sm">Usada para gerar o PIX copia e cola dos planos. Você confirma cada pagamento em Pagamentos.</p>' +
+        '<label>Tipo da chave</label><select id="pt">' + Object.keys(Pix.TIPOS).map(function (k) { return '<option value="' + k + '"' + (c.pix_tipo === k ? ' selected' : '') + '>' + Pix.TIPOS[k] + '</option>'; }).join('') + '</select>' +
+        '<label>Chave PIX</label><input id="pk" value="' + U.esc(c.pix_chave || '') + '"><label>Nome do recebedor (como no banco)</label><input id="pn" maxlength="25" value="' + U.esc(c.pix_nome || '') + '"><label>Cidade</label><input id="pc" maxlength="15" value="' + U.esc(c.pix_cidade || '') + '">' +
+        '<button class="b" id="psv">Salvar PIX</button><button class="b b2" id="pts">Gerar PIX de teste (R$ 1,00)</button></div>' +
+        '<div class="card"><h3>📲 WhatsApp para comprovantes</h3><p class="mu sm">Depois do "Já paguei", o perfil vê o botão "Enviar comprovante no WhatsApp" que abre a conversa com este número. Use DDD + número (DDI 55 é colocado sozinho). Deixe vazio para esconder o botão.</p>' +
+        '<label>WhatsApp (com DDD)</label><input id="wz" inputmode="tel" placeholder="(92) 99999-9999" value="' + U.esc(c.whatsapp ? '+' + c.whatsapp : '') + '">' +
+        '<div class="row"><button class="b" id="wzs">Salvar WhatsApp</button>' + (c.whatsapp ? '<button class="b b2" id="wzt">Testar link</button>' : '') + '</div></div>' +
+        cardAvisos() +
+        '<div class="card"><h3>🧰 Filtros automáticos</h3><p class="mu sm">Desligados = tudo publica normalmente. Ligue só se quiser voltar a bloquear automaticamente. Vale para o app (iPhone, Android e PC) e para o servidor.</p>' +
+        '<label style="display:flex;color:var(--tx)"><input type="checkbox" id="fnum"' + (c.filtro_numeros ? ' checked' : '') + '>Filtro de números (texto: chat, postagens, comentários, bio e lives)</label>' +
+        '<label style="display:flex;color:var(--tx)"><input type="checkbox" id="ffot"' + (c.filtro_fotos ? ' checked' : '') + '>Filtro de fotos (números/crianças: borra números e estima idade em fotos, vídeos e lives; dúvida vai para Revisão)</label></div>' +
+        '<div class="card"><h3>🔏 Marca d\'água</h3><label style="display:flex;color:var(--tx)"><input type="checkbox" id="mdg"' + (c.marca_dagua !== false ? ' checked' : '') + '>Marca d\'água nas fotos</label><p class="mu sm">Ligada: as fotos postadas no feed e enviadas no chat saem com "@perfil" grande na diagonal e "FireLove · is.gd/fireloveapp" no canto (gravado na própria foto, no aparelho, antes de enviar). Vídeos mostram o "@perfil" por cima no app (não fica gravado no arquivo). Vale para fotos novas.</p>' +
+          '<label style="display:flex;color:var(--tx);margin-top:10px"><input type="checkbox" id="mesp"' + (c.marca_espectador === true ? ' checked' : '') + '>Marca de quem está vendo</label><p class="mu sm"><b>1.8: desligada por padrão (print e gravação de tela liberados).</b> Ligada: quando alguém vê foto, vídeo ou live de OUTRO perfil (feed, perfil, fotos, chat, temporária, tela cheia), o app mostra por cima o <b>@ de quem está vendo</b> + data/hora, repetido na diagonal e translúcido. Só na tela (não muda o arquivo); o dono vendo a própria mídia não vê. Qualquer print ou gravação mostra quem printou.</p></div>' +
+        '<div class="card"><h3>✅ Aprovação de novos perfis</h3><label style="display:flex;color:var(--tx)"><input type="checkbox" id="aa"' + (c.auto_aprovar ? ' checked' : '') + '>Aprovar automaticamente quem cadastrar CPF válido (18+)</label><p class="mu sm">Desligado: o casal fica "pendente" até você aprovar em Casais. Não há selfie nem reconhecimento facial.</p></div>' +
+        '<div class="card"><h3>🔴 Lives</h3><label>Máximo de espectadores por live</label><div class="row"><input id="lm" type="number" min="1" max="30" value="' + (c.live_max || 6) + '"><button class="s p" id="lms" style="flex:0 0 auto">Salvar</button></div><p class="mu sm">Sem servidor pago, cada espectador recebe o vídeo direto do celular de quem transmite. 1.8: a qualidade se ajusta sozinha ao número de espectadores e convidados (o envio total do celular fica perto de 3 Mbps). Até 6 fica bom em Wi-Fi/4G; 10–15 só com Wi-Fi bom e imagem menor; acima disso tende a travar. Padrão: 6. Com convidados ao vivo (até 4), cada um também envia para todos os espectadores.</p></div>' +
+        '<div class="card"><h3>🔐 Sua conta</h3><p class="mu">' + U.esc(S.user.email) + ' · FireLove ' + U.esc(FL_CFG.versao) + '</p><button class="b b2" id="ts">Trocar senha</button><button class="b b3" id="sa">Sair</button></div></div>';
+      U.$('#psv').onclick = function () {
+        var t = U.$('#pt').value, k, n = U.$('#pn').value.trim(), ci = U.$('#pc').value.trim();
+        try { k = Pix.chave(t, U.$('#pk').value); } catch (e) { return aviso(e.message); }
+        if (!n || !ci) return aviso('Preencha o nome do recebedor e a cidade.');
+        sb.from('fl_settings').update({ pix_tipo: t, pix_chave: k, pix_nome: n, pix_cidade: ci, updated_at: new Date().toISOString() }).eq('id', 1).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); toast('PIX salvo.'); abaAjustes(); });
+      };
+      U.$('#pts').onclick = function () {
+        var cfg = { tipo: U.$('#pt').value, chave: U.$('#pk').value, nome: U.$('#pn').value, cidade: U.$('#pc').value }, cc;
+        try { cc = Pix.copiaECola(cfg, 1, 'TESTE' + Date.now().toString(36).toUpperCase()); } catch (e) { return aviso(e.message); }
+        var q = qrcode(0, 'M'); q.addData(cc); q.make();
+        var m = modal('<p class="mu sm">Pague R$ 1,00 com o app do banco para conferir que cai na sua conta.</p><div class="qr"><img src="' + q.createDataURL(6, 2) + '"></div><div class="cc-txt">' + U.esc(cc) + '</div><button class="b" id="cp">📋 Copiar</button>', { titulo: 'PIX de teste' });
+        U.$('#cp', m.el).onclick = function () { copiar(cc); };
+      };
+      U.$('#wzs').onclick = function () {
+        var d = soDigitosWhats(U.$('#wz').value);
+        if (d && !/^[0-9]{12,15}$/.test(d)) return aviso('Número inválido. Digite DDD + número, ex.: (92) 99999-9999.');
+        sb.from('fl_settings').update({ whatsapp: d || null, updated_at: new Date().toISOString() }).eq('id', 1).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); toast(d ? 'WhatsApp salvo.' : 'WhatsApp removido.'); abaAjustes(); });
+      };
+      if (U.$('#wzt')) U.$('#wzt').onclick = function () { var u = 'https://wa.me/' + c.whatsapp + '?text=' + encodeURIComponent('Teste do FireLove (comprovantes)'); if (NATIVE && FLNative.abrir) FLNative.abrir(u); else window.open(u, '_blank'); };
+      ligarCardAvisos();
+      U.$('#aa').onchange = function () { sb.from('fl_settings').update({ auto_aprovar: U.$('#aa').checked }).eq('id', 1).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); toast('Salvo.'); }); };
+      var salvarFiltro = function (campo, el) { var d = {}; d[campo] = el.checked; sb.from('fl_settings').update(d).eq('id', 1).then(function (x) { if (x.error) { el.checked = !el.checked; return aviso(FL.erro(x.error)); } FL.filtros[campo === 'filtro_numeros' ? 'numeros' : 'fotos'] = el.checked; toast(el.checked ? 'Filtro ligado.' : 'Filtro desligado.'); }); };
+      U.$('#mesp').onchange = function () { var el = U.$('#mesp'); sb.from('fl_settings').update({ marca_espectador: el.checked }).eq('id', 1).then(function (x) { if (x.error) { el.checked = !el.checked; return aviso(FL.erro(x.error)); } toast(el.checked ? 'Marca de quem está vendo ligada.' : 'Marca de quem está vendo desligada.'); }); };
+      U.$('#mdg').onchange = function () { var el = U.$('#mdg'); sb.from('fl_settings').update({ marca_dagua: el.checked }).eq('id', 1).then(function (x) { if (x.error) { el.checked = !el.checked; return aviso(FL.erro(x.error)); } toast(el.checked ? 'Marca d\'água ligada.' : 'Marca d\'água desligada.'); }); };
+      U.$('#fnum').onchange = function () { salvarFiltro('filtro_numeros', U.$('#fnum')); };
+      U.$('#ffot').onchange = function () { salvarFiltro('filtro_fotos', U.$('#ffot')); };
+      U.$('#lms').onclick = function () { var v = parseInt(U.$('#lm').value, 10); if (!(v >= 1 && v <= 30)) return aviso('Use de 1 a 30.'); if (v > 10) aviso('Acima de 10 espectadores: o app baixa a qualidade do vídeo sozinho para caber na internet de quem transmite (cada espectador recebe o vídeo direto do celular). Em 4G a live pode travar; recomende Wi-Fi bom.'); sb.from('fl_settings').update({ live_max: v }).eq('id', 1).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); toast('Salvo.'); }); };
+      U.$('#ts').onclick = novaSenha;
+      U.$('#sa').onclick = function () { dlgMarca({ titulo: 'Sair do painel', msg: 'Tem certeza que quer sair? Os avisos de pagamento neste celular também param.', ok: 'Sair', icone: 'icon-admin-192.png' }).then(function (ok) { if (ok) desativarAvisosAparelho().then(function () { return sb.auth.signOut(); }).finally(function () { location.reload(); }); }); };
+    }).catch(falha(mn));
+  }
+  function novaSenha() {
+    perguntar('Criar nova senha', [{ id: 'a', rotulo: 'Nova senha (mínimo 8)', tipo: 'password' }, { id: 'b', rotulo: 'Repetir nova senha', tipo: 'password' }], 'Salvar').then(function (v) {
+      if (!v) return; if (v.a.length < 8) return aviso('Use pelo menos 8 caracteres.').then(novaSenha); if (v.a !== v.b) return aviso('As senhas não conferem.').then(novaSenha);
+      sb.auth.updateUser({ password: v.a }).then(function (x) { if (x.error) return aviso(FL.erro(x.error)); toast('Senha salva.'); entrarPainel(); });
+    });
+  }
+
+  window.FL_ADMIN = { S: S };
+  sb.auth.onAuthStateChange(function (ev) { if (ev === 'PASSWORD_RECOVERY') setTimeout(novaSenha, 300); });
+  sb.auth.getSession().then(function (r) { if (r.data && r.data.session) entrarPainel(); else telaAcesso(); }).catch(telaAcesso);
+})();
+/* APK: avisa o atualizador que esta versão do painel abriu sem erro (senão ele volta para a versão instalada) */
+/* 1.8 (APK versionCode 4+): Voltar no Android sem tela para voltar -> o shell chama window.flPerguntarSair(). Mostra a caixa da marca
+   (dlgMarca) e, se confirmar, FLNative.sair() fecha o app. Sem a ponte nova (APK antigo/navegador) devolve false e o shell usa a caixa nativa. */
+window.flPerguntarSair = function () {
+  try { if (!window.FLNative || typeof FLNative.sair !== 'function') return false; } catch (e) { return false; }
+  if (document.querySelector('.ov-marca')) return true;   /* já aberta */
+  dlgMarca({ titulo: 'Sair do painel', msg: 'Você quer mesmo sair do painel do FireLove?', ok: 'Sair', cancelar: 'Cancelar', icone: 'icon-admin-192.png' }).then(function (ok) { if (ok) try { FLNative.sair(); } catch (e) {} });
+  return true;
+};
+try { if (window.FLNative && FLNative.pronto) FLNative.pronto(); } catch (e) {}
