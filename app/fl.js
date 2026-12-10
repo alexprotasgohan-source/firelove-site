@@ -208,6 +208,7 @@ var FL = (function () {
     v.addEventListener('click', function (e) { if (e.target === v || e.target.classList.contains('visor-c')) m.fechar(); });
     var src = /^(blob:|data:|https?:)/.test(path) ? Promise.resolve(path) : D.urls([path]).then(function (r) { return r[path]; });
     src.then(function (u) { if (!u) return m.fechar(); U.$('.visor-c', v).innerHTML = '<img src="' + u + '" alt="">'; });
+    D.zoomLigar(v);
   };
 
   /* ---------- Câmera na própria página (fotos e selfie) ---------- */
@@ -977,7 +978,56 @@ var FL = (function () {
     document.addEventListener('keydown', tecla);
     U.$('.visor-x', v).onclick = m.fechar;
     D.preencher(v);
+    D.zoomLigar(v);
+    var cz = U.$('.car', v); if (cz) { var am = cz.flAoMudar; cz.flAoMudar = function (k) { if (v.flZoomZerar) v.flZoomZerar(); if (am) am(k); }; }
     return m;
+  };
+  /* 1.9.8: zoom com dois dedos (pinça), arrastar a foto ampliada e toque duplo (amplia/volta) no visualizador em tela cheia.
+     Ampliada, o deslizar entre fotos fica travado; voltando ao tamanho normal, desliza de novo. */
+  D.zoomLigar = function (box) {
+    var im = null, s = 1, x = 0, y = 0, ini = null, ult = 0;
+    function car() { return box.querySelector('.car-v'); }
+    function aplicar(an) {
+      if (!im) return;
+      im.style.transition = an ? 'transform .2s' : 'none';
+      im.style.transform = s > 1 ? 'translate(' + x + 'px,' + y + 'px) scale(' + s + ')' : '';
+      im.style.touchAction = s > 1 ? 'none' : '';
+      var c = car(); if (c) c.style.overflowX = s > 1 ? 'hidden' : '';
+    }
+    function limitar() {
+      if (!im) return; var w = im.clientWidth, h = im.clientHeight, mx = w * (s - 1) / 2, my = h * (s - 1) / 2;
+      x = Math.max(-mx, Math.min(mx, x)); y = Math.max(-my, Math.min(my, y));
+    }
+    function zerar() { if (im) { s = 1; x = 0; y = 0; aplicar(true); } }
+    box.flZoomZerar = zerar;
+    function dist(t) { var a = t[0], b = t[1]; return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1; }
+    box.addEventListener('touchstart', function (e) {
+      var alvo = e.target && e.target.tagName === 'IMG' ? e.target : null;
+      if (!alvo) return;
+      if (alvo !== im) { zerar(); im = alvo; }
+      if (e.touches.length === 2) { ini = { d: dist(e.touches), s: s, x: x, y: y }; e.preventDefault(); }
+      else if (e.touches.length === 1) {
+        var t = e.touches[0], agora = Date.now();
+        if (agora - ult < 300) { e.preventDefault(); if (s > 1) zerar(); else { s = 2.5; var r = im.getBoundingClientRect(); x = (r.left + r.width / 2 - t.clientX) * 1.5; y = (r.top + r.height / 2 - t.clientY) * 1.5; limitar(); aplicar(true); } ult = 0; return; }
+        ult = agora;
+        if (s > 1) ini = { px: t.clientX, py: t.clientY, x: x, y: y };
+      }
+    }, { passive: false });
+    box.addEventListener('touchmove', function (e) {
+      if (!im || !ini) return;
+      if (e.touches.length === 2 && ini.d) { e.preventDefault(); s = Math.max(1, Math.min(5, ini.s * dist(e.touches) / ini.d)); if (s === 1) { x = 0; y = 0; } limitar(); aplicar(false); }
+      else if (e.touches.length === 1 && s > 1 && ini.px != null) { e.preventDefault(); x = ini.x + e.touches[0].clientX - ini.px; y = ini.y + e.touches[0].clientY - ini.py; limitar(); aplicar(false); }
+    }, { passive: false });
+    box.addEventListener('touchend', function (e) {
+      if (!im) return;
+      if (e.touches.length === 1 && s > 1) { var t = e.touches[0]; ini = { px: t.clientX, py: t.clientY, x: x, y: y }; return; }
+      if (!e.touches.length) { ini = null; if (s < 1.05) zerar(); }
+    });
+    box.addEventListener('wheel', function (e) {   /* PC: rodinha do mouse amplia */
+      var alvo = e.target && e.target.tagName === 'IMG' ? e.target : null; if (!alvo) return;
+      if (alvo !== im) { zerar(); im = alvo; }
+      e.preventDefault(); s = Math.max(1, Math.min(5, s * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); if (s === 1) { x = 0; y = 0; } limitar(); aplicar(false);
+    }, { passive: false });
   };
   /* tempo restante de um post temporário: "23 h", "45 min", "6 d" */
   D.resta = function (ate) {
