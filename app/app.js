@@ -7,7 +7,8 @@
   var app = function (h) { root.innerHTML = h; };
   var LOGO = '<img src="icon-192.png" alt="" class="logo-img">';
   /* 1.9.4: link de convite (?convite=CODIGO) — guardado no aparelho até a conta nova existir (sobrevive ao cadastro/aprovação) */
-  try { var mcv = /[?&]convite=([A-Za-z]{7})\b/.exec(location.search); if (mcv) SafeLS.setItem('fl-convite', mcv[1].toUpperCase()); } catch (e) {}
+  try { var mcv = /[?&]convite=([A-Za-z-]{3,40})(?:&|#|$)/.exec(location.search); if (mcv) SafeLS.setItem('fl-convite', mcv[1].toUpperCase()); } catch (e) {}
+  var CONV_DE = ''; try { var mde = /[?&]de=([^&#]+)/.exec(location.search); if (mde) CONV_DE = decodeURIComponent(mde[1]).replace(/[0-9]/g, '').slice(0, 40); } catch (e) {}
   function registrarConvite() {
     try {
       var uids = JSON.parse(SafeLS.getItem('fl-uids') || '[]'); if (uids.indexOf(S.me.id) < 0) { uids.push(S.me.id); SafeLS.setItem('fl-uids', JSON.stringify(uids.slice(-20))); }
@@ -39,7 +40,7 @@
   function telaLogin() {
     document.body.classList.remove('comtabs'); window.FL_TELA = 'login';
     app('<div class="hero"><div class="logo">' + LOGO + '<h1>FireLove</h1><p>Rede social liberal para casais e solteiros +18</p></div>' +
-      '<div class="card"><label>E-mail</label><input id="le" type="email" autocomplete="username"><label>Senha</label><input id="ls" type="password" autocomplete="current-password">' +
+      (CONV_DE ? '<div class="card" style="text-align:center;margin-bottom:10px">🎁 <b>@' + U.esc(CONV_DE) + '</b> te convidou pro FireLove! Toque em <b>Criar conta</b>.</div>' : '') + '<div class="card"><label>E-mail</label><input id="le" type="email" autocomplete="username"><label>Senha</label><input id="ls" type="password" autocomplete="current-password">' +
       '<button class="b" id="lent">Entrar</button><button class="b b2" id="lcad">Criar conta</button></div>' +
       '<button class="lnk cl" id="lter">Termos de uso e privacidade</button><p class="mu sm" style="color:#fff;opacity:.85;text-align:center">Somente para maiores de 18 anos. Esqueceu a senha? Fale com a administração do FireLove.</p>' +
       (IOS && !navigator.standalone ? '<p class="mu sm dica-ios">📲 No iPhone: toque em Compartilhar › <b>Adicionar à Tela de Início</b> para usar como app.</p>' : '') + '</div>');
@@ -2330,9 +2331,9 @@
   /* 1.9.4: CONVIDE AMIGOS — link pessoal + progresso da promoção (conta só depois que o convidado é aprovado) */
   function cardConvite(box) {
     if (!box) return;
-    sb.rpc('fl_meu_convite').then(function (r) {
+    sb.rpc('fl_meu_convite_link').then(function (r) {
       if (r.error || !r.data || !box.isConnected) return;
-      var d = r.data, url = (FL_CFG.appUrl || location.href.split('?')[0].split('#')[0]) + '?convite=' + d.codigo;
+      var d = r.data, quem = (S.me && S.me.apelido) || '', url = d.slug ? 'https://www.firelove.com.br/' + d.slug : 'https://www.firelove.com.br/app/?convite=' + d.codigo + (quem ? '&de=' + encodeURIComponent(quem) : '');   /* 1.9.6: firelove.com.br/<nome> */   /* 1.9.5: link sempre no domínio firelove.com.br + nome de quem convida */
       var msg = 'Vem pro FireLove 🔥 a rede social liberal para casais e solteiros +18. Crie sua conta pelo meu convite: ' + url;
       var pct = d.ativo ? Math.round(100 * d.progresso / d.meta) : 0;
       box.innerHTML = '<div class="card conv-card"><h3>🎁 Convide amigos</h3>' +

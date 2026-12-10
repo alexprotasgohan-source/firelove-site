@@ -69,6 +69,7 @@ var FL = (function () {
 
   /* ---------- Cliente ---------- */
   D.init = function (nomeApp) {
+    D.app = nomeApp;   /* 1.9.5: ADM isento do filtro de números */
     if (D.sb) return D.sb;
     D.sb = window.supabase.createClient(FL_CFG.url, FL_CFG.key, {
       auth: { storage: window.SafeLS, storageKey: 'fl-auth-' + nomeApp, persistSession: true, autoRefreshToken: true, detectSessionInUrl: !NATIVE }
@@ -82,7 +83,7 @@ var FL = (function () {
   D.setFiltros = function (cfg) { cfg = cfg || {}; D.filtros = { numeros: !!cfg.filtro_numeros, fotos: !!cfg.filtro_fotos }; };
   /* ---------- Filtro de texto (cliente; o banco confere de novo quando ligado) ---------- */
   D.textoOk = function (t, onde) {
-    if (!D.filtros.numeros || !Filtro.temNumero(t)) return true;
+    if (D.app === 'admin' || !D.filtros.numeros || !Filtro.temNumero(t)) return true;
     try { D.sb.rpc('fl_log_hit', { p_onde: onde || 'texto', p_trecho: String(t).slice(0, 300) }).then(function () {}); } catch (e) {}
     aviso(Filtro.MSG, '🚫 Números proibidos');
     return false;
