@@ -153,7 +153,11 @@ var FL = (function () {
     el = el || document;
     var imgs = U.$$('img[data-foto]', el).filter(function (i) { return i.dataset.ok !== '1'; });
     var vids = U.$$('video[data-video]', el).filter(function (i) { return i.dataset.ok !== '1'; });
-    U.$$('[data-ver]', el).forEach(function (i) { if (!i.dataset.ligado) { i.dataset.ligado = '1'; i.onclick = function (ev) { ev.stopPropagation(); D.verFoto(i.dataset.ver, i.dataset.esp, i.dataset.qc); }; } });
+    U.$$('[data-ver]', el).forEach(function (i) { if (!i.dataset.ligado) { i.dataset.ligado = '1'; i.onclick = function (ev) { ev.stopPropagation();
+      /* 1.9.7: fotos do PERFIL (grupo .fotos com 2+): abre a tela cheia deslizando entre todas, começando na tocada */
+      var g = i.parentNode && i.closest && i.closest('.fotos'), irm = g && !i.dataset.qc ? U.$$('img[data-ver]', g) : [];
+      if (irm.length > 1) return D.verMidias(irm.map(function (x) { return { p: x.dataset.ver, t: 'foto' }; }), irm.indexOf(i), i.dataset.esp, false);
+      D.verFoto(i.dataset.ver, i.dataset.esp, i.dataset.qc); }; } });
     D.espProteger(el);   /* 1.7.5: vídeos com a marca do espectador não entram na tela cheia nativa (que esconderia a marca) */
     D.ligarCarrossel(el);   /* 1.8.5: posts com várias mídias */
     if (!imgs.length && !vids.length) return Promise.resolve();
